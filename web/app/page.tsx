@@ -7,7 +7,7 @@ import {
   Terminal, TrendingUp, Zap,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
-import { Tuca } from "./Tuca";
+import { Tuca, preloadTucaAssets, type TucaMood } from "./Tuca";
 import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
 
 const API =
@@ -50,21 +50,61 @@ const ERRORS: Record<string, string> = {
   pergunta_invalida: `Escreva uma pergunta de até ${MAX_CHARS} caracteres.`,
 };
 
+const POKE_LINES = [
+  "Opa! Lupa pronta para investigar o orçamento federal!",
+  "Haha, faz cócegas nas penas! Vamos procurar algum gasto?",
+  "Dica: me pergunte sobre saúde, educação ou investimentos.",
+  "Já li mais de 3 milhões de despesas do Portal da Transparência!",
+];
+
+const LOADING_STEPS = [
+  "Lendo sua pergunta e ajustando a lupa…",
+  "Escrevendo a consulta SQL sobre os dados do Portal da Transparência…",
+  "Validando as proteções e conferindo os números no DuckDB…",
+  "Organizando a explicação e o gráfico para você…",
+];
+
 const mes = (v: string) => v.replace("-", "/");
 const milhoes = (n: number) => `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} milhões`;
+
+function headerMoodFor(state: State): TucaMood {
+  if (state.kind === "loading") return "thinking";
+  if (state.kind === "error") return "confused";
+  if (state.kind === "answer") {
+    if (state.answer.status !== "ok" || !state.answer.answers_question) return "confused";
+    return "eureka";
+  }
+  return "idle";
+}
 
 export default function Home() {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [meta, setMeta] = useState<Meta | null>(null);
 
+  // Interactive hero mascot awareness
+  const [inputFocused, setInputFocused] = useState(false);
+  const [draftLength, setDraftLength] = useState(0);
+  const [hoveringExample, setHoveringExample] = useState(false);
+  const [hoveringTuca, setHoveringTuca] = useState(false);
+  const [pokeMessage, setPokeMessage] = useState<string | null>(null);
+
   useEffect(() => {
     fetch(`${API}/api/meta`).then((r) => r.json()).then(setMeta).catch(() => setMeta(null));
-    new Image().src = "/tuca-pensando.webp"; // ready before the first question, so the thinking Tuca never pops in late
+    preloadTucaAssets();
   }, []);
+
+  useEffect(() => {
+    if (!pokeMessage) return;
+    const t = window.setTimeout(() => setPokeMessage(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [pokeMessage]);
 
   async function submit(q: string) {
     const question = q.trim();
     if (!question) return;
+    setInputFocused(false);
+    setHoveringExample(false);
+    setPokeMessage(null);
     setState({ kind: "loading", question });
     window.scrollTo({ top: 0 });
     try {
@@ -87,12 +127,48 @@ export default function Home() {
   const periodo = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
   const loading = state.kind === "loading";
 
+  const isAttentive = inputFocused || draftLength > 0 || hoveringExample;
+  const heroMood: TucaMood = isAttentive ? "curious" : "idle";
+  const heroLookAt = isAttentive ? "down" : "default";
+
+  let speechKey = "default";
+  let speechNode: React.ReactNode = (
+    <>
+      Oi! Eu sou o <strong>Tuca</strong>. Me pergunte onde o dinheiro do governo federal foi parar.
+    </>
+  );
+
+  if (pokeMessage) {
+    speechKey = pokeMessage;
+    speechNode = pokeMessage;
+  } else if (hoveringTuca) {
+    speechKey = "hover";
+    speechNode = "Opa! Pode clicar em mim ou mandar uma pergunta sobre os gastos públicos!";
+  } else if (hoveringExample) {
+    speechKey = "example";
+    speechNode = "Essa pergunta é ótima! Clique que eu já abro a lupa.";
+  } else if (draftLength > 0) {
+    speechKey = "typing";
+    speechNode = "Boa! Quando terminar, aperte Perguntar que eu busco nos dados.";
+  } else if (inputFocused) {
+    speechKey = "focus";
+    speechNode = "Tô todo ouvidos! Escreva aí o que você quer investigar.";
+  }
+
+  function handleHeroPoke(count: number, mood: TucaMood) {
+    if (mood === "confused") {
+      setPokeMessage("Ei, calma aí que eu fico tonto! 😅");
+      return;
+    }
+    setPokeMessage(POKE_LINES[(count - 1) % POKE_LINES.length]);
+  }
+
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <button type="button" onClick={() => setState({ kind: "idle" })} className="flex items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Ir para a página inicial">
-            <Tuca size={38} />
+          <button type="button" onClick={() => setState({ kind: "idle" })} className="group flex items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Ir para a página inicial">
+            <Tuca size={38} mood={headerMoodFor(state)} />
             <div className="flex flex-col">
               <span className="text-base font-bold leading-tight tracking-tight">Tuca</span>
               <span className="text-[11px] font-medium leading-none text-muted-foreground">Pergunte sobre o orçamento federal</span>
@@ -115,10 +191,27 @@ export default function Home() {
             <>
               <section className="space-y-4 pt-2 text-center sm:pt-4">
                 <div className="flex flex-col items-center gap-3">
-                  <Tuca size={160} />
-                  <p className="relative rounded-2xl border border-border bg-card px-4 py-2 text-sm shadow-sm">
-                    Oi! Eu sou o <strong>Tuca</strong>. Me pergunte onde o dinheiro do governo federal foi parar.
-                  </p>
+                  <Tuca
+                    size={160}
+                    mood={heroMood}
+                    lookAt={heroLookAt}
+                    onHoverChange={setHoveringTuca}
+                    onPoke={handleHeroPoke}
+                    className="h-36 w-36 sm:h-44 sm:w-44"
+                  />
+                  <div className="relative max-w-md">
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rotate-45 border-l border-t border-border bg-card"
+                    />
+                    <p
+                      key={speechKey}
+                      aria-live="polite"
+                      className="tuca-bubble-in relative rounded-2xl border border-border bg-card px-4 py-2 text-sm shadow-sm"
+                    >
+                      {speechNode}
+                    </p>
+                  </div>
                 </div>
                 <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-secondary/80 px-3.5 py-1 text-xs font-medium">
                   <Sparkles className="size-3.5" aria-hidden="true" />
@@ -140,7 +233,12 @@ export default function Home() {
                   </label>
                   <span className="hidden text-[11px] text-muted-foreground sm:inline">Dados de {periodo}</span>
                 </div>
-                <QuestionForm onSubmit={submit} loading={loading} />
+                <QuestionForm
+                  onSubmit={submit}
+                  loading={loading}
+                  onFocusChange={setInputFocused}
+                  onDraftChange={setDraftLength}
+                />
               </section>
 
               {meta && (
@@ -151,7 +249,16 @@ export default function Home() {
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     {meta.exemplos.map(({ categoria, pergunta }) => (
-                      <button key={pergunta} type="button" onClick={() => submit(pergunta)} className="group flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-card/80 p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <button
+                        key={pergunta}
+                        type="button"
+                        onClick={() => submit(pergunta)}
+                        onPointerEnter={() => setHoveringExample(true)}
+                        onPointerLeave={() => setHoveringExample(false)}
+                        onFocus={() => setHoveringExample(true)}
+                        onBlur={() => setHoveringExample(false)}
+                        className="group flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-card/80 p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
                         <div className="space-y-1 pr-2">
                           <span className="inline-block rounded-md bg-secondary px-1.5 text-[10px] leading-4 text-muted-foreground">{categoria}</span>
                           <p className="text-xs font-medium leading-snug sm:text-sm">{pergunta}</p>
@@ -230,7 +337,19 @@ function Feature({ icon, title, children }: { icon: React.ReactNode; title: stri
   );
 }
 
-function QuestionForm({ onSubmit, loading, placeholder = "Ex.: Quanto o Ministério da Saúde pagou em 2024?" }: { onSubmit: (q: string) => void; loading: boolean; placeholder?: string }) {
+function QuestionForm({
+  onSubmit,
+  loading,
+  placeholder = "Ex.: Quanto o Ministério da Saúde pagou em 2024?",
+  onFocusChange,
+  onDraftChange,
+}: {
+  onSubmit: (q: string) => void;
+  loading: boolean;
+  placeholder?: string;
+  onFocusChange?: (focused: boolean) => void;
+  onDraftChange?: (length: number) => void;
+}) {
   const [question, setQuestion] = useState("");
   return (
     <form
@@ -246,7 +365,12 @@ function QuestionForm({ onSubmit, loading, placeholder = "Ex.: Quanto o Ministé
         <input
           id="question-input"
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(e) => {
+            setQuestion(e.target.value);
+            onDraftChange?.(e.target.value.trim().length);
+          }}
+          onFocus={() => onFocusChange?.(true)}
+          onBlur={() => onFocusChange?.(false)}
           maxLength={MAX_CHARS}
           disabled={loading}
           placeholder={placeholder}
@@ -265,6 +389,43 @@ function QuestionForm({ onSubmit, loading, placeholder = "Ex.: Quanto o Ministé
   );
 }
 
+function LoadingCard({ question }: { question: string }) {
+  const [step, setStep] = useState(0);
+  const [nudge, setNudge] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setStep((s) => (s + 1) % LOADING_STEPS.length);
+    }, 2400);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!nudge) return;
+    const t = window.setTimeout(() => setNudge(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [nudge]);
+
+  const statusText = nudge ?? LOADING_STEPS[step];
+
+  return (
+    <div className="flex flex-col items-center space-y-4 rounded-2xl border border-border bg-card px-6 py-10 text-center shadow-sm sm:p-12">
+      <Tuca
+        size={128}
+        mood="thinking"
+        onPoke={() => setNudge("Calma, estou conferindo cada centavo com a lupa!")}
+        className="h-28 w-28 sm:h-32 sm:w-32"
+      />
+      <div className="space-y-1.5">
+        <h2 className="text-base font-semibold sm:text-lg">{question}</h2>
+        <p key={statusText} className="tuca-bubble-in text-xs text-muted-foreground sm:text-sm">
+          {statusText}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, { kind: "idle" }>; onBack: () => void; onAsk: (q: string) => void; loading: boolean }) {
   return (
     <div className="space-y-6">
@@ -274,15 +435,7 @@ function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, {
       </button>
 
       <section aria-live="polite">
-        {state.kind === "loading" && (
-          <div className="space-y-4 rounded-2xl border border-border bg-card p-12 text-center shadow-sm">
-            <Tuca size={88} thinking className="mx-auto" />
-            <div className="space-y-1">
-              <h2 className="text-base font-semibold">{state.question}</h2>
-              <p className="text-xs text-muted-foreground">O Tuca está investigando: escrevendo a consulta, validando e conferindo os números…</p>
-            </div>
-          </div>
-        )}
+        {state.kind === "loading" && <LoadingCard question={state.question} />}
         {state.kind === "error" && (
           <Notice tone="error" icon={<AlertCircle className="size-5" aria-hidden="true" />} title={state.question}>
             {state.message}
@@ -306,11 +459,16 @@ function Notice({ tone, icon, title, children, footer }: { tone: "warn" | "error
   const colors = tone === "warn" ? "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400" : "border-red-500/40 bg-red-500/5 text-red-700 dark:text-red-400";
   return (
     <div className={`space-y-4 rounded-2xl border p-5 shadow-sm sm:p-6 ${colors}`}>
-      <div className="flex items-center gap-2">
-        {icon}
-        <h2 className="text-base font-semibold">{title}</h2>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+        <Tuca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            {icon}
+            <h2 className="text-base font-semibold">{title}</h2>
+          </div>
+          <p className="text-sm leading-relaxed text-foreground">{children}</p>
+        </div>
       </div>
-      <p className="text-sm leading-relaxed text-foreground">{children}</p>
       {footer}
     </div>
   );
@@ -380,12 +538,14 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <Tuca size={26} />
-            O Tuca explica
-          </h3>
-          <p className="text-base leading-relaxed sm:text-lg">{answer.text}</p>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <Tuca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+          <div className="space-y-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              O Tuca explica
+            </h3>
+            <p className="text-base leading-relaxed sm:text-lg">{answer.text}</p>
+          </div>
         </div>
 
         {hasData && (

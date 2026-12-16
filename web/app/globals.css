@@ -74,20 +74,108 @@ body {
   }
 }
 
-/* Tuca: breathes while idle, sways while it looks for the answer */
+/* Tuca: organic idle life, mood motions, and tactile sparkle particles */
+.tuca-stage {
+  perspective: 680px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tuca-body {
+  transform-origin: 50% 88%;
+  will-change: transform;
+}
+
 .tuca {
   transform-origin: 50% 90%;
-  animation: tuca-breathe 4s ease-in-out infinite;
+  animation: tuca-breathe 3.8s ease-in-out infinite;
+}
+.tuca-happy {
+  animation: tuca-happy-sway 1.4s ease-in-out infinite;
+}
+.tuca-curious {
+  animation: tuca-curious-lean 2.4s ease-in-out infinite;
 }
 .tuca-thinking {
-  animation: tuca-search 1.2s ease-in-out infinite;
+  animation: tuca-search 1.55s ease-in-out infinite;
 }
+.tuca-eureka {
+  animation: tuca-eureka-bob 1.9s ease-in-out infinite;
+}
+.tuca-confused {
+  animation: tuca-confused-tilt 2.6s ease-in-out infinite;
+}
+.tuca-dizzy {
+  animation: tuca-wobble 0.55s ease-in-out 2;
+}
+
 @keyframes tuca-breathe {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-2%) scale(1.02); }
+  0%, 100% { transform: translateY(0) scaleX(1) scaleY(1); }
+  50% { transform: translateY(-2.2%) scaleX(1.015) scaleY(0.99); }
 }
+
+@keyframes tuca-happy-sway {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-3.5%) rotate(-2.8deg) scale(1.025, 0.985); }
+  50% { transform: translateY(-1%) rotate(0deg) scale(1.01, 1.01); }
+  75% { transform: translateY(-3.5%) rotate(2.8deg) scale(1.025, 0.985); }
+}
+
+@keyframes tuca-curious-lean {
+  0%, 100% { transform: translateY(0) rotate(-2deg) scale(1.01); }
+  50% { transform: translateY(-2%) rotate(2.5deg) scale(1.025); }
+}
+
 @keyframes tuca-search {
-  0%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(-7deg) translateX(-2%); }
-  75% { transform: rotate(6deg) translateX(2%); }
+  0%, 100% { transform: translateX(0) rotate(0deg) scale(1); }
+  25% { transform: translateX(-3%) translateY(-2%) rotate(-6deg) scale(1.02); }
+  50% { transform: translateX(0) translateY(-3%) rotate(0deg) scale(1.03); }
+  75% { transform: translateX(3%) translateY(-2%) rotate(5.5deg) scale(1.02); }
 }
+
+@keyframes tuca-eureka-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-4.5%) scale(0.985, 1.03); }
+  70% { transform: translateY(-1%) scale(1.015, 0.99); }
+}
+
+@keyframes tuca-confused-tilt {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(3.5deg) translateY(-1.5%); }
+}
+
+@keyframes tuca-wobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-11deg) translateX(-4%); }
+  75% { transform: rotate(11deg) translateX(4%); }
+}
+
+@keyframes tuca-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.35) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--tx) * 0.35), calc(var(--ty) * 0.35)) scale(1.1) rotate(calc(var(--rot) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--tx), var(--ty)) scale(0.4) rotate(var(--rot));
+  }
+}
+
+.tuca-sparkle {
+  animation: tuca-sparkle-pop 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes tuca-bubble-in {
+  0% { opacity: 0; transform: translateY(4px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tuca-bubble-in {
+  animation: tuca-bubble-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
