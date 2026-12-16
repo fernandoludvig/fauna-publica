@@ -19,7 +19,7 @@ const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!==
 
 export const metadata: Metadata = {
   title: "Fauna Pública · Orçamento e Obras Federais",
-  description: "Pergunte em português sobre os gastos do governo federal (Tuca) e obras públicas federais paradas (Onça), com o SQL e a fonte de cada número.",
+  description: "Pergunte em português sobre os gastos do governo federal (Tuca) e obras públicas federais paradas (Pinta), com o SQL e a fonte de cada número.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

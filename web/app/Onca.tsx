@@ -5,7 +5,7 @@ import { Mascot, preloadFrames, type MascotConfig, type MascotMood, type MascotP
 export type OncaMood = MascotMood;
 
 const ONCA_CONFIG: MascotConfig = {
-  name: "Onça",
+  name: "Pinta",
   alt: "Pinta, a onça que investiga obras públicas federais",
   ariaLabel: "Interagir com a Pinta, a onça das obras públicas federais",
   frames: {

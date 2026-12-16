@@ -206,8 +206,8 @@ export default function Home() {
     selected === "tuca"
       ? "Oi! Pergunte onde o dinheiro do orçamento federal foi parar."
       : selected === "onca"
-        ? "Oi! Pergunte sobre obras públicas federais e obras paradas."
-        : "Pergunte sobre gastos federais (Tuca) ou obras paradas (Onça).";
+        ? "Oi! Eu sou a Pinta. Pergunte sobre obras públicas federais e obras paradas."
+        : "Pergunte sobre gastos federais (Tuca) ou obras paradas (Pinta).";
 
   if (pokeMessage) {
     speechKey = pokeMessage;
@@ -217,7 +217,7 @@ export default function Home() {
     speechText = "Tuca na escuta! Pode clicar em mim ou perguntar sobre despesas.";
   } else if (hoveringMascot === "onca") {
     speechKey = "hover-onca";
-    speechText = "Onça na área! Posso investigar obras federais e paralisações.";
+    speechText = "Pinta na área! Posso investigar obras federais e paralisações.";
   } else if (draftLength > 0) {
     speechKey = "typing";
     speechText = "Aperte Enter que a gente busca nos dados.";
@@ -457,7 +457,7 @@ function AgentTabs({ selected, onChange }: { selected: SelectedAgent; onChange: 
       </button>
       <button type="button" role="tab" aria-selected={selected === "onca"} onClick={() => onChange("onca")} className={`${base} ${selected === "onca" ? active : idle}`}>
         <Onca size={18} />
-        <span>Onça · Obras</span>
+        <span>Pinta · Obras</span>
       </button>
     </div>
   );
@@ -741,7 +741,7 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            {isOnca ? "Respondido pela Onça" : "Respondido pelo Tuca"}
+            {isOnca ? "Respondido pela Pinta" : "Respondido pelo Tuca"}
           </span>
           <span aria-hidden="true">·</span>
           <span>{isOnca ? "Obrasgov / CGU" : "Portal da Transparência"}</span>
