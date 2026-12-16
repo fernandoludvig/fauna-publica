@@ -1,0 +1,37 @@
+# Render Blueprint for the API. The front is on Vercel (web/), pointing NEXT_PUBLIC_API_URL here.
+services:
+  - type: web
+    name: pergunte-ao-orcamento-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    # the database is built at deploy time from the Parquet release (232 MB does not fit in git)
+    buildCommand: >-
+      pip install uv &&
+      uv sync --frozen --no-dev &&
+      .venv/bin/python -m pergunte.bootstrap build
+      --url https://github.com/fernandoludvig/pergunte-ao-orcamento/releases/download/data-2026-11
+    startCommand: .venv/bin/uvicorn pergunte.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/meta
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false # pasted in the Render dashboard, never committed
+      - key: IP_HASH_SALT
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        value: https://pergunte-ao-orcamento.vercel.app
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DAILY_CAP_USD
+        value: "0.90"
+      - key: PER_IP_PER_DAY
+        value: "20"
+      - key: MODEL
+        value: claude-haiku-5-5
+      - key: DUCKDB_MEMORY_LIMIT
+        value: 256MB
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # keep the venv on the system Python Render provides, so it survives from build to runtime
+      - key: UV_PYTHON_PREFERENCE
+        value: only-system

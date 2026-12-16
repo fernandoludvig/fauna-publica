@@ -115,3 +115,16 @@ def test_rejects_tautological_or(sql):
 
 def test_accepts_legitimate_or():
     assert validate_sql("SELECT acao FROM despesas WHERE uf = 'SC' OR uf = 'PR'")
+
+
+def test_connection_memory_is_capped(db_path, monkeypatch):
+    # the free host has 512 MB of RAM for Python, the model client and DuckDB together
+    from pergunte.sqlguard import connect_read_only
+
+    monkeypatch.setenv("DUCKDB_MEMORY_LIMIT", "200MB")
+    con = connect_read_only(db_path)
+    try:
+        limit = con.execute("SELECT current_setting('memory_limit')").fetchone()[0]
+        assert limit.replace(" ", "").upper() in {"200.0MB", "190.7MIB", "200MB"}
+    finally:
+        con.close()

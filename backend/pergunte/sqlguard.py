@@ -5,6 +5,7 @@ else is rejected before it reaches DuckDB, and what does reach it runs on a
 read-only connection with a row cap and a timeout.
 """
 
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,6 +95,9 @@ def connect_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
             "autoload_known_extensions": False,
             "autoinstall_known_extensions": False,
             "lock_configuration": True,
+            # the free host has 512 MB for everything; DuckDB spills to disk past this
+            "memory_limit": os.environ.get("DUCKDB_MEMORY_LIMIT", "256MB"),
+            "threads": int(os.environ.get("DUCKDB_THREADS", "2")),
         },
     )
 
