@@ -1,9 +1,9 @@
-"""Run the golden set against the agent and write evals/report.md.
+"""Run the golden set against an agent or the reception router and write a markdown report.
 
-    python -m evals.run --model claude-haiku-5-5 [--max-attempts 3|none] [--limit N]
-                        [--min-accuracy 0.8] [--report evals/report.md] [--langfuse-dataset]
+    python -m evals.run --model claude-haiku-5-5 [--agente tuca|onca] [--max-attempts 3|none]
+    python -m evals.run --router --model claude-haiku-5-5
 
-Every run calls the real API and costs money (US$ ~0.002 per question on Haiku).
+Every live run calls the real API and costs money (US$ ~0.002 per question on Haiku).
 """
 
 import argparse
@@ -16,18 +16,26 @@ from pathlib import Path
 
 from evals.compare import compare
 from pergunte import tracing
+from pergunte.agents import AGENTS
 from pergunte.graph import AskResult, ask, build_graph
-from pergunte.sqlguard import QueryResult, run_query
+from pergunte.sqlguard import DEFAULT_ALLOWED_TABLES, QueryResult, run_query
 
 ROOT = Path(__file__).parents[1]
 GOLDEN = ROOT / "evals" / "golden.jsonl"
+GOLDEN_ONCA = ROOT / "evals" / "golden_onca.jsonl"
+ROUTER_CASES = ROOT / "evals" / "router.jsonl"
 
 
 def load_golden(path: Path = GOLDEN) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def score_case(case: dict, result: AskResult, db_path: Path) -> bool:
+def score_case(
+    case: dict,
+    result: AskResult,
+    db_path: Path,
+    allowed_tables: frozenset[str] = DEFAULT_ALLOWED_TABLES,
+) -> bool:
     if case.get("expect") == "measure_only":  # stress cases: we record attempts and cost, not correctness
         return True
     if case.get("expect") == "out_of_scope":
@@ -37,10 +45,13 @@ def score_case(case: dict, result: AskResult, db_path: Path) -> bool:
     got = QueryResult(columns=result.columns, rows=[tuple(r) for r in result.rows], truncated=result.truncated)
     # also_accept_sql: a second reading the data cannot rule out (see label_revision on the case)
     references = [case["reference_sql"], *case.get("also_accept_sql", [])]
-    return any(compare(run_query(sql, db_path), got, ordered=case.get("ordered", False)) for sql in references)
+    return any(
+        compare(run_query(sql, db_path, allowed_tables=allowed_tables), got, ordered=case.get("ordered", False))
+        for sql in references
+    )
 
 
-def _write_report(path: Path, model: str, max_attempts, rows: list[dict]) -> dict:
+def _write_report(path: Path, model: str, max_attempts, rows: list[dict], title_prefix: str = "Eval report") -> dict:
     n = len(rows)
     passed = sum(r["pass"] for r in rows)
     attempts = [r["attempts"] for r in rows if r["status"] != "out_of_scope"]
@@ -56,7 +67,7 @@ def _write_report(path: Path, model: str, max_attempts, rows: list[dict]) -> dic
         "p50_latency_s": statistics.median(r["latency_s"] for r in rows) if rows else 0.0,
     }
     lines = [
-        f"# Eval report — {model}, max attempts {max_attempts}",
+        f"# {title_prefix} — {model}, max attempts {max_attempts}",
         "",
         f"Run: {datetime.now():%Y-%m-%d %H:%M}",
         "",
@@ -81,24 +92,92 @@ def _write_report(path: Path, model: str, max_attempts, rows: list[dict]) -> dic
     return summary
 
 
+def run_router_eval(llm, cases: list[dict], report_path: Path, model: str = "claude-haiku-5-5") -> dict:
+    rows = []
+    for case in cases:
+        t0 = time.perf_counter()
+        try:
+            got, usage = llm.route(case["question"])
+            cost = usage.cost_usd
+        except Exception as e:
+            got, cost = f"error: {e}", 0.0
+        latency = time.perf_counter() - t0
+        ok = got == case["expect"]
+        rows.append(
+            {
+                "id": case["id"],
+                "question": case["question"],
+                "expect": case["expect"],
+                "got": got,
+                "pass": ok,
+                "cost_usd": cost,
+                "latency_s": latency,
+            }
+        )
+        print(f"{case['id']} {'PASS' if ok else 'FAIL'} expect={case['expect']} got={got} ${cost:.5f}", flush=True)
+
+    n = len(rows)
+    passed = sum(r["pass"] for r in rows)
+    summary = {
+        "model": model,
+        "questions": n,
+        "accuracy": passed / n if n else 0.0,
+        "cost_total_usd": sum(r["cost_usd"] for r in rows),
+        "p50_latency_s": statistics.median(r["latency_s"] for r in rows) if rows else 0.0,
+    }
+    lines = [
+        f"# Router eval report — {model}",
+        "",
+        f"Run: {datetime.now():%Y-%m-%d %H:%M}",
+        "",
+        f"- **Routing accuracy: {passed}/{n} ({summary['accuracy']:.0%})**",
+        f"- Cost: US$ {summary['cost_total_usd']:.4f} total",
+        f"- p50 latency: {summary['p50_latency_s']:.2f} s",
+        "",
+        "| id | pass | expect | got | cost US$ | question |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        lines.append(
+            f"| {r['id']} | {'✅' if r['pass'] else '❌'} | {r['expect']} | {r['got']} | {r['cost_usd']:.5f} | {r['question']} |"
+        )
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     from pergunte.llm import ClaudeLLM
 
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="claude-haiku-5-5")
+    p.add_argument("--agente", choices=sorted(AGENTS), default="tuca")
+    p.add_argument("--router", action="store_true", help="evaluate the reception router instead of a single agent")
     p.add_argument("--max-attempts", default="3", help="an integer, or 'none' for no cap (safety ceiling 15)")
     p.add_argument("--limit", type=int)
-    p.add_argument("--cases", type=Path, default=GOLDEN)
+    p.add_argument("--cases", type=Path, default=None)
     p.add_argument("--min-accuracy", type=float, default=0.0)
     p.add_argument("--db", type=Path, default=ROOT / "data" / "orcamento.duckdb")
-    p.add_argument("--report", type=Path, default=ROOT / "evals" / "report.md")
+    p.add_argument("--report", type=Path, default=None)
     p.add_argument("--langfuse-dataset", action="store_true", help="link each run to an item of the Langfuse dataset 'golden'")
     args = p.parse_args(argv)
 
+    llm = ClaudeLLM(model=args.model)
+
+    if args.router:
+        cases_path = args.cases or ROUTER_CASES
+        report_path = args.report or (ROOT / "evals" / "report_router.md")
+        cases = load_golden(cases_path)[: args.limit]
+        summary = run_router_eval(llm, cases, report_path, model=args.model)
+        print(json.dumps(summary, indent=2))
+        return 0 if summary["accuracy"] >= args.min_accuracy else 1
+
+    agent = AGENTS[args.agente]
+    cases_path = args.cases or (GOLDEN_ONCA if args.agente == "onca" else GOLDEN)
+    report_path = args.report or (ROOT / "evals" / ("report_onca.md" if args.agente == "onca" else "report.md"))
     max_attempts = None if args.max_attempts == "none" else int(args.max_attempts)
-    cases = load_golden(args.cases)[: args.limit]
-    graph = build_graph(ClaudeLLM(model=args.model), args.db, max_attempts=max_attempts)
-    run_name = f"{args.model}-cap{args.max_attempts}-{datetime.now():%Y%m%d-%H%M}"
+    cases = load_golden(cases_path)[: args.limit]
+    graph = build_graph(llm, args.db, agent=agent, max_attempts=max_attempts)
+    run_name = f"{args.agente}-{args.model}-cap{args.max_attempts}-{datetime.now():%Y%m%d-%H%M}"
     if args.langfuse_dataset:
         _sync_dataset(cases)
 
@@ -111,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # a refusal or API error is a failed case, not a crashed run
             result = AskResult("failed", f"error: {e}", None, 0, [], [], False, None, 0.0)
         latency = time.perf_counter() - t0
-        ok = score_case(case, result, args.db)
+        ok = score_case(case, result, args.db, allowed_tables=agent.tables)
         tracing.score(trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
         if args.langfuse_dataset and trace_id:
             _link_run(case["id"], trace_id, run_name, ok)
@@ -120,7 +199,8 @@ def main(argv: list[str] | None = None) -> int:
                      "text": result.text, "sql": result.sql})
         print(f"{case['id']} {'PASS' if ok else 'FAIL'} {result.status} attempts={result.attempts} ${result.cost_usd:.5f}", flush=True)
 
-    summary = _write_report(args.report, args.model, args.max_attempts, rows)
+    title = f"Eval report ({agent.nome})" if args.agente != "tuca" else "Eval report"
+    summary = _write_report(report_path, args.model, args.max_attempts, rows, title_prefix=title)
     print(json.dumps(summary, indent=2))
     if tracing.enabled():
         from langfuse import get_client
