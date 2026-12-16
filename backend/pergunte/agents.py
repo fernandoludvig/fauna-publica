@@ -35,6 +35,21 @@ class Agent:
     out_of_scope_text: str = TUCA_OUT_OF_SCOPE
 
 
+ONCA_OUT_OF_SCOPE = (
+    "Esse dado não está nesta base. A Onça consulta obras públicas federais (Obrasgov): "
+    "situação, município, órgão, valor previsto, paralisações com justificativa, execução física e empenhos."
+)
+
+ONCA_EXAMPLES = [
+    {"categoria": "Obras paradas por estado", "pergunta": "Quais os 10 estados com mais obras paralisadas?"},
+    {"categoria": "Motivos de paralisação", "pergunta": "Quais as justificativas mais comuns de paralisação?"},
+    {"categoria": "Execução física", "pergunta": "Qual o percentual médio de execução física das obras paralisadas?"},
+    {"categoria": "Por órgão", "pergunta": "Qual o valor previsto das obras paralisadas por órgão?"},
+    {"categoria": "Situação geral", "pergunta": "Quantas obras federais existem por situação?"},
+    {"categoria": "Por estado", "pergunta": "Quantas obras estão paralisadas no Maranhão?"},
+]
+
+
 AGENTS: dict[str, Agent] = {
     "tuca": Agent(
         key="tuca",
@@ -47,5 +62,17 @@ AGENTS: dict[str, Agent] = {
         generate_prompt=prompts.GENERATE,
         answer_prompt=prompts.ANSWER,
         out_of_scope_text=TUCA_OUT_OF_SCOPE,
+    ),
+    "onca": Agent(
+        key="onca",
+        nome="Onça",
+        schema_file="schema_onca.md",
+        tables=frozenset({"obras", "obras_municipios", "paralisacoes", "execucao_fisica", "empenhos_obra"}),
+        classify_prompt=prompts.CLASSIFY_ONCA,
+        period_sql="SELECT max(atualizado_em) FROM obras_carga",
+        exemplos=ONCA_EXAMPLES,
+        generate_prompt=prompts.GENERATE_ONCA,
+        answer_prompt=prompts.ANSWER_ONCA,
+        out_of_scope_text=ONCA_OUT_OF_SCOPE,
     ),
 }
