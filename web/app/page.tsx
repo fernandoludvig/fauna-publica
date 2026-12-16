@@ -174,9 +174,10 @@ export default function Home() {
 
       <footer className="border-t border-border/80 bg-muted/40 px-4 py-8 sm:px-6">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 text-xs text-muted-foreground sm:flex-row">
-          <span className="text-center sm:text-left">
-            Dados abertos do Portal da Transparência (CGU), baixados em {meta?.baixado_em ?? "—"}. Projeto independente, sem vínculo oficial.
-          </span>
+          <div className="space-y-1 text-center sm:text-left">
+            <p>Dados abertos do Portal da Transparência (CGU), baixados em {meta?.baixado_em ?? "—"}. Projeto independente, sem vínculo oficial.</p>
+            <p>As perguntas digitadas aqui são registradas, sem o seu IP, para acompanhar a qualidade e o custo das respostas.</p>
+          </div>
           <a href={REPO} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 hover:text-foreground">
             <span>Repositório</span>
             <ExternalLink className="size-3" aria-hidden="true" />
