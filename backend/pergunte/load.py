@@ -99,45 +99,47 @@ def ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS carga (mes DATE PRIMARY KEY, baixado_em TIMESTAMP)")
 
 
-def _rows(f: io.TextIOBase) -> tuple[list[str], list[tuple]]:
-    reader = csv.reader(f, delimiter=";")
-    header = next(reader)
-    if header != [orig for orig, _ in COLUMNS]:
-        raise ValueError("unexpected CSV header; the source format changed")
-    rows = []
-    for raw in reader:
-        row = []
-        for (_, name), value in zip(COLUMNS, raw, strict=True):
-            if name == "mes":
-                row.append(parse_mes(value))
-            elif name in VALUE_COLUMNS:
-                row.append(parse_valor(value))
-            else:
-                row.append(value)
-        rows.append(tuple(row))
-    return header, rows
+def _select_sql() -> str:
+    """Cast the all-VARCHAR CSV columns in SQL: decimal comma, AAAA/MM months."""
+    exprs = []
+    for i, (_, name) in enumerate(COLUMNS):
+        col = f"column{i:02d}"
+        if name == "mes":
+            exprs.append(f"make_date(CAST(split_part({col}, '/', 1) AS INT), CAST(split_part({col}, '/', 2) AS INT), 1)")
+        elif name in VALUE_COLUMNS:
+            exprs.append(f"CAST(coalesce(nullif(replace(replace({col}, '.', ''), ',', '.'), ''), '0') AS DECIMAL(18,2))")
+        else:
+            exprs.append(f"coalesce({col}, '')")
+    return ", ".join(f"{e} AS {name}" for e, (_, name) in zip(exprs, COLUMNS))
 
 
 def load_csv(con: duckdb.DuckDBPyConnection, path: Path) -> int:
     """Replace the month(s) in `path` with its rows. Re-running never duplicates."""
     ensure_tables(con)
+    reader = (
+        "read_csv($path, delim=';', quote='\"', header=false, skip=1, encoding='latin-1', "
+        f"all_varchar=true, names=[{', '.join(repr(f'column{i:02d}') for i in range(len(COLUMNS)))}])"
+    )
     with Path(path).open(encoding="latin-1", newline="") as f:
-        _, rows = _rows(f)
-    months = sorted({r[0] for r in rows})
+        header = next(csv.reader(f, delimiter=";"))
+    if header != [orig for orig, _ in COLUMNS]:
+        raise ValueError("unexpected CSV header; the source format changed")
     con.execute("BEGIN")
     try:
-        for m in months:
-            con.execute("DELETE FROM despesas WHERE mes = ?", [m])
-        placeholders = ", ".join("?" for _ in COLUMNS)
-        con.executemany(f"INSERT INTO despesas VALUES ({placeholders})", rows)
+        con.execute(f"CREATE TEMP TABLE _novo AS SELECT {_select_sql()} FROM {reader}", {"path": str(path)})
+        months = [r[0] for r in con.execute("SELECT DISTINCT mes FROM _novo").fetchall()]
+        n = con.execute("SELECT count(*) FROM _novo").fetchone()[0]
+        con.execute("DELETE FROM despesas WHERE mes IN (SELECT DISTINCT mes FROM _novo)")
+        con.execute("INSERT INTO despesas SELECT * FROM _novo")
         now = datetime.now()
         for m in months:
             con.execute("INSERT OR REPLACE INTO carga VALUES (?, ?)", [m, now])
+        con.execute("DROP TABLE _novo")
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
         raise
-    return len(rows)
+    return n
 
 
 def download_month(ano_mes: str, dest: Path) -> Path | None:
