@@ -26,12 +26,12 @@ type Meta = { baixado_em: string; periodo: { inicio: string; fim: string }; exem
 type State =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "answer"; answer: Answer }
+  | { kind: "answer"; answer: Answer; id: number }
   | { kind: "error"; message: string };
 
 const ERRORS: Record<string, string> = {
   limite_diario_visitante: "Você chegou ao limite de perguntas de hoje. Volte amanhã.",
-  teto_diario: "O site atingiu o limite de gasto de hoje com o modelo de IA. As perguntas de exemplo continuam respondendo; novas perguntas voltam amanhã.",
+  teto_diario: "O site atingiu o limite de gasto de hoje com o modelo de IA. Perguntas que alguém já fez hoje continuam respondendo; perguntas novas voltam amanhã.",
   pergunta_invalida: `Escreva uma pergunta de até ${MAX_CHARS} caracteres.`,
 };
 
@@ -60,7 +60,7 @@ export default function Home() {
         setState({ kind: "error", message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo." });
         return;
       }
-      setState({ kind: "answer", answer: body });
+      setState({ kind: "answer", answer: body, id: Date.now() });
     } catch {
       setState({ kind: "error", message: "Não consegui falar com o servidor. Tente de novo em instantes." });
     }
@@ -115,7 +115,7 @@ export default function Home() {
       <section className="mt-8 flex-1" aria-live="polite">
         {state.kind === "loading" && <p className="muted">Escrevendo a consulta e conferindo os números…</p>}
         {state.kind === "error" && <div className="card p-5">{state.message}</div>}
-        {state.kind === "answer" && <AnswerCard answer={state.answer} />}
+        {state.kind === "answer" && <AnswerCard key={state.id} answer={state.answer} />}
       </section>
 
       <footer className="mt-12 border-t pt-5 text-sm muted" style={{ borderColor: "var(--border)" }}>

@@ -18,7 +18,7 @@ GENERATE = """Você escreve uma única consulta SQL (dialeto DuckDB) que respond
 
 Regras:
 - Só SELECT (CTEs permitidas) sobre `despesas`. Nenhuma outra tabela, arquivo ou função de sistema.
-- Siga as armadilhas do dicionário abaixo, principalmente: "gasto" = `valor_pago`; some os meses; estornos negativos entram; filtre texto com `strip_accents(lower(coluna)) LIKE '%...%'`.
+- Siga as armadilhas do dicionário abaixo, principalmente: "gasto" = `valor_pago`; some os meses; estornos negativos entram; filtre texto com `strip_accents(lower(coluna)) LIKE '%...%'`, com o trecho entre aspas também em minúsculas e sem acento ('%saude%', nunca '%Saúde%').
 - Dê nomes claros às colunas do resultado (ex.: `orgao`, `total_pago`).
 - Se a pergunta não disser o período, inclua `min(mes) AS inicio, max(mes) AS fim` no resultado.
 - Se houver tentativas anteriores com erro, corrija o problema apontado; não repita a mesma consulta.
@@ -28,6 +28,7 @@ ANSWER = """Você escreve a resposta final para uma pessoa comum, em português 
 
 Regras:
 - Uma ou duas frases. Comece pelo número ou pelo destaque principal.
+- Não liste os valores linha a linha: a página já mostra o gráfico ou a tabela. Cite no máximo o maior, o menor ou a tendência.
 - Valores em reais no formato brasileiro, arredondados de forma legível (ex.: "R$ 187,3 bilhões", "R$ 4,2 milhões").
 - Diga sempre qual valor foi usado (valor pago, empenhado ou liquidado) e o período coberto.
 - Use apenas o que está no resultado da consulta. Não invente números, causas nem comparações.

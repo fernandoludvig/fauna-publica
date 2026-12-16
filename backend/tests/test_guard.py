@@ -107,3 +107,11 @@ def test_reservations_are_atomic_across_processes(tmp_path):
         p.join()
     accepted = sum(results.get() for _ in procs)
     assert accepted <= 4
+
+
+def test_cache_is_scoped_to_the_loaded_period(tmp_path):
+    # loading a new month must not serve answers computed on the old period
+    path = tmp_path / "g.sqlite"
+    AnswerCache(path, namespace="2023-01 a 2025-12").put("quanto?", {"text": "velho"})
+    assert AnswerCache(path, namespace="2023-01 a 2026-11").get("quanto?") is None
+    assert AnswerCache(path, namespace="2023-01 a 2025-12").get("quanto?") == {"text": "velho"}

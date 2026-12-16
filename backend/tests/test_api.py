@@ -98,3 +98,41 @@ def test_non_answer_is_not_cached(make):
     client, app = make(llm=FakeLLM(sqls=[GOOD] * 4, answers_question=False))
     client.post("/api/ask", json={"question": "Quanto foi pago em 2026?"})
     assert app.state.cache.get("Quanto foi pago em 2026?") is None
+
+
+def test_empty_result_is_not_cached(make):
+    empty = "SELECT uf, sum(valor_pago) FROM despesas WHERE uf = 'XX' GROUP BY uf"
+    client, app = make(llm=FakeLLM(sqls=[empty, empty]))
+    client.post("/api/ask", json={"question": "quanto pagou XX?"})
+    assert client.post("/api/ask", json={"question": "quanto pagou XX?"}).json()["cached"] is False
+
+
+def test_tracing_failure_does_not_break_the_answer(make, monkeypatch):
+    from pergunte import tracing
+
+    def boom(*a, **k):
+        raise RuntimeError("langfuse down")
+
+    monkeypatch.setattr(tracing, "new_trace", boom)
+    monkeypatch.setattr(tracing, "score", boom)
+    client, app = make()
+    r = client.post("/api/ask", json={"question": "Quanto foi pago?"})
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert app.state.cache.get("Quanto foi pago?") is not None
+
+
+def test_default_cors_allows_the_local_front(make, monkeypatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    client, _ = make()
+    r = client.options("/api/ask", headers={"origin": "http://localhost:3200", "access-control-request-method": "POST"})
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:3200"
+
+
+def test_module_app_is_built_once(monkeypatch, db_path, tmp_path):
+    import pergunte.api as api
+
+    monkeypatch.setenv("FAKE_LLM", "1")
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("GUARD_PATH", str(tmp_path / "g.sqlite"))
+    monkeypatch.setattr(api, "_app", None, raising=False)
+    assert api.app is api.app

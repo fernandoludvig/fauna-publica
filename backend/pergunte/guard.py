@@ -133,14 +133,20 @@ def normalize_question(q: str) -> str:
 
 
 class AnswerCache(_Store):
-    def __init__(self, path: Path, tz: str = TZ, now: Callable[[], datetime] = _utcnow):
+    """`namespace` is the loaded period: a reload with new months starts a fresh cache."""
+
+    def __init__(self, path: Path, namespace: str = "", tz: str = TZ, now: Callable[[], datetime] = _utcnow):
         super().__init__(path, now, tz)
+        self.namespace = namespace
+
+    def _key(self, question: str) -> str:
+        return f"{self.namespace}|{normalize_question(question)}"
 
     def get(self, question: str) -> dict | None:
         with self._conn() as c:
-            row = c.execute("SELECT result FROM answers WHERE key = ?", (normalize_question(question),)).fetchone()
+            row = c.execute("SELECT result FROM answers WHERE key = ?", (self._key(question),)).fetchone()
         return json.loads(row[0]) if row else None
 
     def put(self, question: str, result: dict) -> None:
         with self._write() as c:
-            c.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (normalize_question(question), json.dumps(result, ensure_ascii=False)))
+            c.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (self._key(question), json.dumps(result, ensure_ascii=False)))

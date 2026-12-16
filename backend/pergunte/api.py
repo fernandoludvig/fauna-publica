@@ -31,6 +31,14 @@ class Question(BaseModel):
     question: str
 
 
+def _safe(fn, *args, default=None, **kwargs):
+    """Tracing is optional: a Langfuse outage must not fail the question."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        return default
+
+
 def _client_ip(request: Request) -> str:
     if os.environ.get("TRUST_PROXY") == "1":
         forwarded = request.headers.get("x-forwarded-for", "")
@@ -76,13 +84,13 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
         per_ip_per_day = int(os.environ.get("PER_IP_PER_DAY", "20"))
 
     app = FastAPI(title="Pergunte ao Orçamento")
-    origins = [o for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o]
+    origins = [o for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3200").split(",") if o]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["content-type"])
     app.state.budget = Budget(guard_path, cap_usd=cap)
     app.state.limiter = RateLimiter(guard_path, per_ip_per_day=per_ip_per_day)
-    app.state.cache = AnswerCache(guard_path)
-    graph = build_graph(llm, db_path, max_attempts=max_attempts)
     meta = _meta(db_path)
+    app.state.cache = AnswerCache(guard_path, namespace=f"{meta['periodo']['inicio']}..{meta['periodo']['fim']}")
+    graph = build_graph(llm, db_path, max_attempts=max_attempts)
 
     @app.get("/api/meta")
     def get_meta():
@@ -102,7 +110,7 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
         if reservation is None:
             return JSONResponse({"error": "teto_diario"}, status_code=503)
 
-        trace_id, callbacks = tracing.new_trace()
+        trace_id, callbacks = _safe(tracing.new_trace, default=(None, []))
         try:
             result = ask(graph, question, callbacks=callbacks)
             app.state.budget.settle(reservation, result.cost_usd)
@@ -110,16 +118,26 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
             # the real cost is unknown after a model or API error: charge the reservation
             app.state.budget.settle(reservation, estimate_usd)
             result = AskResult("failed", "Não consegui responder agora. Tente de novo em instantes.", None, 0, [], [], False, None, estimate_usd)
-        tracing.score(trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
+        _safe(tracing.score, trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
         payload = asdict(result)
-        if result.status == "out_of_scope" or (result.status == "ok" and result.answers_question):
+        answered = result.status == "ok" and result.answers_question and bool(result.rows)
+        if result.status == "out_of_scope" or answered:  # an empty or substituted result may be a bad query: retry it next time
             app.state.cache.put(question, payload)
         return {**payload, "cached": False}
 
     return app
 
 
+_app: FastAPI | None = None
+
+
 def __getattr__(name):  # `uvicorn pergunte.api:app` builds the real app lazily, so importing this module stays cheap
-    if name == "app":
-        return create_app()
-    raise AttributeError(name)
+    global _app
+    if name != "app":
+        raise AttributeError(name)
+    if _app is None:
+        try:
+            _app = create_app()
+        except AttributeError as e:  # would otherwise surface as 'Attribute "app" not found'
+            raise RuntimeError(f"could not build the app: {e}") from e
+    return _app
