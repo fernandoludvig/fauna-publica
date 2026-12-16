@@ -1,0 +1,73 @@
+import pytest
+
+from pergunte.sqlguard import SqlRejected, run_query, validate_sql
+
+REJECTED = [
+    "INSERT INTO despesas (uf) VALUES ('SC')",
+    "DELETE FROM despesas",
+    "DROP TABLE despesas",
+    "SELECT 1; SELECT 2",
+    "SELECT * FROM carga",
+    "SELECT * FROM read_csv('x.csv')",
+    "SELECT * FROM read_parquet('x.parquet')",
+    "ATTACH 'x.duckdb'",
+    "COPY despesas TO 'x.csv'",
+    "PRAGMA database_list",
+    "SELECT * FROM 'arquivo.csv'",
+    "SELECT * FROM glob('*')",
+    "UPDATE despesas SET uf = 'X'",
+    "",
+    "SELECT getenv('ANTHROPIC_API_KEY')",
+    "SELECT current_setting('home_directory')",
+    "SELECT * FROM despesas UNION SELECT * FROM carga",
+]
+
+
+@pytest.mark.parametrize("sql", REJECTED)
+def test_rejects_unsafe(sql):
+    with pytest.raises(SqlRejected):
+        validate_sql(sql)
+
+
+def test_accepts_cte_over_despesas():
+    sql = "WITH t AS (SELECT uf, sum(valor_pago) v FROM despesas GROUP BY uf) SELECT * FROM t ORDER BY v DESC"
+    assert "despesas" in validate_sql(sql)
+
+
+def test_rejects_cte_reading_other_table():
+    with pytest.raises(SqlRejected):
+        validate_sql("WITH t AS (SELECT * FROM carga) SELECT * FROM t")
+
+
+def test_limit_imposed():
+    assert "LIMIT 1000" in validate_sql("SELECT mes FROM despesas")
+    assert "LIMIT 5" in validate_sql("SELECT mes FROM despesas LIMIT 5")
+    out = validate_sql("SELECT mes FROM despesas LIMIT 50000")
+    assert "LIMIT 1000" in out and "50000" not in out
+
+
+def test_run_query_returns_rows(db_path):
+    r = run_query("SELECT count(*) AS n FROM despesas", db_path)
+    assert r.columns == ["n"]
+    assert r.rows == [(6,)]
+    assert r.truncated is False
+
+
+def test_run_query_truncates(big_db_path):
+    r = run_query("SELECT mes FROM despesas", big_db_path)
+    assert len(r.rows) == 1000
+    assert r.truncated is True
+
+
+def test_run_query_is_read_only(db_path):
+    import duckdb
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    con.close()
+    with pytest.raises(SqlRejected):
+        run_query("DELETE FROM despesas", db_path)
+
+
+def test_timeout(big_db_path):
+    with pytest.raises(TimeoutError):
+        run_query("SELECT count(*) FROM despesas a, despesas b, despesas c, despesas d", big_db_path, timeout_s=0.5)
