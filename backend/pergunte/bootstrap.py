@@ -85,37 +85,60 @@ def _download(url: str, dest: Path, *, optional: bool = False) -> Path | None:
     return dest
 
 
+def build_from_release(
+    db_path: Path,
+    url: str,
+    extra_dir: Path | None = None,
+    *,
+    download_fn=_download,
+) -> bool:
+    """Download core Parquet files from `url` and optional Onça tables from `url` or `extra_dir`."""
+    if db_path.exists():
+        return False
+    raw = db_path.parent / "raw"
+    base = url.rstrip("/")
+    downloaded: list[Path] = []
+    despesas = download_fn(f"{base}/despesas.parquet", raw / "despesas.parquet")
+    carga = download_fn(f"{base}/carga.parquet", raw / "carga.parquet")
+    assert despesas is not None and carga is not None
+    downloaded.extend([despesas, carga])
+    extra: dict[str, Path] = {}
+    for table in ONCA_TABLES:
+        path = download_fn(f"{base}/{table}.parquet", raw / f"{table}.parquet", optional=True)
+        if path is not None:
+            extra[table] = path
+            downloaded.append(path)
+        elif extra_dir is not None:
+            local_path = extra_dir / f"{table}.parquet"
+            if local_path.exists():
+                extra[table] = local_path
+    build_from_parquet(db_path, despesas, carga, extra=extra)
+    for f in downloaded:
+        f.unlink(missing_ok=True)
+    return True
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=["export", "build"])
     p.add_argument("--db", type=Path, default=Path("data/orcamento.duckdb"))
     p.add_argument("--out", type=Path, default=Path("data/release"))
     p.add_argument("--url", help="base URL of the release assets")
+    p.add_argument("--extra-dir", type=Path, default=None, help="local directory with fallback optional Parquet tables")
     args = p.parse_args()
     if args.command == "export":
         for path in export_parquet(args.db, args.out):
             print(f"{path}: {path.stat().st_size / 1e6:.1f} MB")
         return
-    if args.db.exists():
+    if not build_from_release(args.db, args.url, extra_dir=args.extra_dir):
         print(f"{args.db} exists, nothing to do")
         return
-    raw = args.db.parent / "raw"
-    base = args.url.rstrip("/")
-    downloaded: list[Path] = []
-    despesas = _download(f"{base}/despesas.parquet", raw / "despesas.parquet")
-    carga = _download(f"{base}/carga.parquet", raw / "carga.parquet")
-    assert despesas is not None and carga is not None
-    downloaded.extend([despesas, carga])
-    extra: dict[str, Path] = {}
-    for table in ONCA_TABLES:
-        path = _download(f"{base}/{table}.parquet", raw / f"{table}.parquet", optional=True)
-        if path is not None:
-            extra[table] = path
-            downloaded.append(path)
-    build_from_parquet(args.db, despesas, carga, extra=extra)
-    for f in downloaded:
-        f.unlink()
-    print(f"built {args.db} ({len(downloaded)} tables)")
+    con = duckdb.connect(str(args.db), read_only=True)
+    try:
+        n_tables = len(_existing_tables(con))
+    finally:
+        con.close()
+    print(f"built {args.db} ({n_tables} tables)")
 
 
 if __name__ == "__main__":
