@@ -1,0 +1,86 @@
+import threading
+from datetime import datetime, timezone
+
+import pytest
+
+from pergunte.guard import AnswerCache, Budget, RateLimiter
+
+
+class Clock:
+    def __init__(self, iso_utc):
+        self.t = datetime.fromisoformat(iso_utc).replace(tzinfo=timezone.utc)
+
+    def __call__(self):
+        return self.t
+
+
+def test_cap_must_be_below_one_dollar(tmp_path):
+    with pytest.raises(ValueError):
+        Budget(tmp_path / "g.sqlite", cap_usd=1.0)
+
+
+def test_reserve_refuses_over_cap(tmp_path):
+    b = Budget(tmp_path / "g.sqlite", cap_usd=0.90)
+    rid = b.reserve(0.89)
+    b.settle(rid, 0.89)
+    assert b.reserve(0.02) is None
+    assert b.reserve(0.01) is not None
+
+
+def test_settle_replaces_estimate_with_actual(tmp_path):
+    b = Budget(tmp_path / "g.sqlite", cap_usd=0.90)
+    rid = b.reserve(0.50)
+    b.settle(rid, 0.01)
+    assert b.spent_today() == pytest.approx(0.01)
+    assert b.reserve(0.85) is not None
+
+
+def test_resets_at_brasilia_midnight(tmp_path):
+    clock = Clock("2026-12-17T02:59:00")  # 23:59 em Brasília (UTC-3), ainda dia 16
+    b = Budget(tmp_path / "g.sqlite", cap_usd=0.90, now=clock)
+    b.settle(b.reserve(0.90), 0.90)
+    assert b.reserve(0.01) is None
+    clock.t = datetime(2026, 12, 17, 3, 1, tzinfo=timezone.utc)  # 00:01 de 17 em Brasília
+    assert b.reserve(0.01) is not None
+
+
+def test_concurrent_reservations_respect_cap(tmp_path):
+    b = Budget(tmp_path / "g.sqlite", cap_usd=0.90)
+    accepted = []
+    lock = threading.Lock()
+
+    def worker():
+        rid = b.reserve(0.05)
+        if rid:
+            with lock:
+                accepted.append(rid)
+
+    threads = [threading.Thread(target=worker) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(accepted) <= 18
+
+
+def test_rate_limiter_per_ip_per_day(tmp_path):
+    clock = Clock("2026-12-16T15:00:00")
+    rl = RateLimiter(tmp_path / "g.sqlite", per_ip_per_day=2, now=clock, salt="s")
+    assert rl.allow("1.2.3.4") and rl.allow("1.2.3.4")
+    assert not rl.allow("1.2.3.4")
+    assert rl.allow("5.6.7.8")
+    clock.t = datetime(2026, 12, 17, 3, 1, tzinfo=timezone.utc)
+    assert rl.allow("1.2.3.4")
+
+
+def test_ip_not_stored_in_clear(tmp_path):
+    path = tmp_path / "g.sqlite"
+    RateLimiter(path, salt="s").allow("203.0.113.77")
+    assert b"203.0.113.77" not in path.read_bytes()
+
+
+def test_cache_normalizes(tmp_path):
+    c = AnswerCache(tmp_path / "g.sqlite")
+    c.put("Quanto a SAÚDE  pagou?", {"text": "x"})
+    assert c.get("quanto a saude pagou?") == {"text": "x"}
+    assert c.get("outra pergunta") is None
