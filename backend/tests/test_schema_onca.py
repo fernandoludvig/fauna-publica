@@ -103,3 +103,67 @@ def test_onca_rejects_despesas_table(tmp_path):
     assert r.status == "ok" and r.attempts == 2
     assert "table not allowed" in llm.generate_calls[1][0][1]
     assert r.rows == [[3]]
+
+
+def test_onca_includes_pagamentos_and_coverage_rules():
+    from pergunte import prompts
+
+    onca = AGENTS["onca"]
+    assert "pagamentos_obra" in onca.tables
+    schema = schema_prompt("schema_onca.md")
+    for needle in ["pagamentos_obra", "obras_com_pagamento", "total_obras", "cobertura", "rp_pagos"]:
+        assert needle in schema, needle
+    assert "cobertura" in prompts.ANSWER_ONCA.lower() or "encontrados para" in prompts.ANSWER_ONCA.lower()
+
+
+def test_coverage_columns_are_not_hidden_by_chart_or_api(tmp_path):
+    from datetime import date
+    from fastapi.testclient import TestClient
+    from pergunte.api import create_app
+    from pergunte.chart import choose_chart
+    from pergunte.load import load_csv
+    from pergunte.pagamentos_load import load_pagamentos_period
+
+    db = _make_obras_db(tmp_path)
+    con = duckdb.connect(str(db))
+    load_csv(con, Path(__file__).parent / "fixtures" / "mini.csv")
+    zip_bytes = (Path(__file__).parent / "fixtures" / "cgu" / "20241203_Despesas.zip").read_bytes()
+
+    class _Resp:
+        status_code = 200
+        content = zip_bytes
+
+        def raise_for_status(self):
+            pass
+
+    class _Client:
+        def get(self, url):
+            return _Resp()
+
+    load_pagamentos_period(con, desde=date(2024, 12, 3), ate=date(2024, 12, 3), client=_Client(), pause_s=0)
+    con.close()
+
+    sql = (
+        "SELECT o.uf, coalesce(sum(p.valor_pago + p.rp_pagos), 0) AS total_pago, "
+        "count(DISTINCT CASE WHEN p.codigo_pagamento IS NOT NULL THEN o.id END) AS obras_com_pagamento, "
+        "count(DISTINCT o.id) AS total_obras "
+        "FROM obras o "
+        "LEFT JOIN empenhos_obra e ON o.id = e.id_obra "
+        "LEFT JOIN pagamentos_obra p ON e.ug = p.ug AND e.numero = p.numero "
+        "WHERE o.situacao = 'Paralisada' "
+        "GROUP BY o.uf ORDER BY total_pago DESC"
+    )
+    llm = FakeLLM(sqls=[sql], answer_text="Foram pagos R$ 170,0 mil (pagamentos encontrados para 1 de 3 obras, jan/2023–nov/2026).")
+    app = create_app(llm=llm, db_path=db, guard_path=tmp_path / "guard.sqlite", cap_usd=0.90, estimate_usd=0.005)
+    body = TestClient(app).post("/api/ask", json={"question": "Quanto foi pago em obras paradas por UF?", "agente": "onca"}).json()
+    assert body["status"] == "ok"
+    assert body["agente"] == "onca"
+    assert "obras_com_pagamento" in body["columns"]
+    assert "total_obras" in body["columns"]
+    assert body["chart"] == "table"  # preserves coverage columns instead of collapsing to 2-column bar
+    assert choose_chart(body["columns"], [tuple(r) for r in body["rows"]]) == "table"
+    # AC has 1 obra with 170000.75 paid (125000.50 + 45000.25)
+    ac_row = [r for r in body["rows"] if r[0] == "AC"][0]
+    assert ac_row[1] == 170000.75
+    assert ac_row[2] == 1 and ac_row[3] == 1
+

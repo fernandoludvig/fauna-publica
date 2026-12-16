@@ -80,13 +80,30 @@ def test_golden_onca_sql_valid_and_executable(tmp_path):
         def get(self, url, params=None):
             return _Resp(pages[url.rstrip("/").split("/")[-1]])
 
+    from datetime import date
+    from pergunte.pagamentos_load import load_pagamentos_period
+
     db = tmp_path / "onca.duckdb"
     con = duckdb.connect(str(db))
     load_obras(con, client=_Client(), state_dir=tmp_path / "state", pause_s=0)
+    zbytes = (Path(__file__).parent / "fixtures" / "cgu" / "20241203_Despesas.zip").read_bytes()
+
+    class _CguResp:
+        status_code = 200
+        content = zbytes
+
+        def raise_for_status(self):
+            pass
+
+    class _CguClient:
+        def get(self, url):
+            return _CguResp()
+
+    load_pagamentos_period(con, desde=date(2024, 12, 3), ate=date(2024, 12, 3), client=_CguClient(), pause_s=0)
     con.close()
 
     cases = load_golden(Path(__file__).parents[1] / "evals" / "golden_onca.jsonl")
-    assert len(cases) >= 28
+    assert len(cases) >= 38
     out_of_scope = [c for c in cases if c.get("expect") == "out_of_scope"]
     assert len(out_of_scope) >= 6
     for c in cases:

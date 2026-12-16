@@ -36,16 +36,17 @@ class Agent:
 
 
 ONCA_OUT_OF_SCOPE = (
-    "Esse dado não está nesta base. A Onça consulta obras públicas federais (Obrasgov): "
-    "situação, município, órgão, valor previsto, paralisações com justificativa, execução física e empenhos."
+    "Esse dado não está nesta base. A Onça consulta obras públicas federais (Obrasgov) e "
+    "pagamentos ligados a empenhos de obras na CGU (jan/2023–nov/2026): situação, município, órgão, "
+    "valor previsto, paralisações com justificativa, execução física, empenhos e pagamentos."
 )
 
 ONCA_EXAMPLES = [
+    {"categoria": "Pago em obras paradas", "pergunta": "Quanto já foi pago em obras paralisadas por estado?"},
     {"categoria": "Obras paradas por estado", "pergunta": "Quais os 10 estados com mais obras paralisadas?"},
     {"categoria": "Motivos de paralisação", "pergunta": "Quais as justificativas mais comuns de paralisação?"},
     {"categoria": "Execução física", "pergunta": "Qual o percentual médio de execução física das obras paralisadas?"},
     {"categoria": "Por órgão", "pergunta": "Qual o valor previsto das obras paralisadas por órgão?"},
-    {"categoria": "Situação geral", "pergunta": "Quantas obras federais existem por situação?"},
     {"categoria": "Por estado", "pergunta": "Quantas obras estão paralisadas no Maranhão?"},
 ]
 
@@ -67,7 +68,9 @@ AGENTS: dict[str, Agent] = {
         key="onca",
         nome="Onça",
         schema_file="schema_onca.md",
-        tables=frozenset({"obras", "obras_municipios", "paralisacoes", "execucao_fisica", "empenhos_obra"}),
+        tables=frozenset(
+            {"obras", "obras_municipios", "paralisacoes", "execucao_fisica", "empenhos_obra", "pagamentos_obra"}
+        ),
         classify_prompt=prompts.CLASSIFY_ONCA,
         period_sql="SELECT max(atualizado_em) FROM obras_carga",
         exemplos=ONCA_EXAMPLES,
