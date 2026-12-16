@@ -8,3 +8,4 @@ node_modules/
 .next/
 .pytest_cache/
 data-load.log
+*.log
