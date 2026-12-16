@@ -2,7 +2,7 @@
 
 **Live: https://pergunte-ao-orcamento.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
 
-On the site the agent is **Tuca**, a toucan chick with a magnifying glass (drawn in SVG, `web/app/Tuca.tsx`).
+On the site the agent is **Tuca**, a toucan chick with a magnifying glass (illustration generated with Gemini, `web/public/tuca.webp`).
 
 Ask a question in Portuguese about Brazilian federal spending ("Quais os 5 órgãos que
 mais pagaram em 2024?") and get the number, a chart or a table, together with the path

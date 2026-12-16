@@ -73,22 +73,20 @@ body {
   }
 }
 
-/* Tuca: blinks now and then; moves the lens while it looks for the answer */
-.tuca .tuca-eye {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tuca-blink 5s infinite;
+/* Tuca: breathes while idle, sways while it looks for the answer */
+.tuca {
+  transform-origin: 50% 90%;
+  animation: tuca-breathe 4s ease-in-out infinite;
 }
-.tuca-thinking .tuca-lens {
-  transform-box: view-box;
-  animation: tuca-search 1.4s ease-in-out infinite;
+.tuca-thinking {
+  animation: tuca-search 1.2s ease-in-out infinite;
 }
-@keyframes tuca-blink {
-  0%, 93%, 100% { transform: scaleY(1); }
-  95% { transform: scaleY(0.1); }
+@keyframes tuca-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2%) scale(1.02); }
 }
 @keyframes tuca-search {
-  0%, 100% { transform: translate(0, 0) rotate(0deg); }
-  25% { transform: translate(-6px, -4px) rotate(-6deg); }
-  75% { transform: translate(3px, -7px) rotate(5deg); }
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-7deg) translateX(-2%); }
+  75% { transform: rotate(6deg) translateX(2%); }
 }
