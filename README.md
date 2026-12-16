@@ -86,9 +86,77 @@ uv run python -m evals.run --model claude-haiku-5-5 --max-attempts 3
 uv run python -m evals.run --model claude-haiku-5-5 --max-attempts none   # loop experiment
 ```
 
-**Results: not run yet.** The eval needs an Anthropic API key, and none was available
-when this was built. This section gets the numbers from `evals/report.md` once it runs,
-and nothing else.
+### Results
+
+Claude Haiku 5.5, effort `low`, at most 3 SQL attempts, run on 2026-12-16
+(`backend/evals/report.md`):
+
+| | |
+|---|---|
+| Execution accuracy | **39/40** |
+| SQL attempts per in-scope question | 1.0 on average, never more than 1 |
+| Cost | US$ 0.014 for the 40 questions, US$ 0.00034 per question |
+| p50 latency | 3.2 s |
+
+Haiku was enough, so Sonnet was not tested.
+
+**The one failure is the agent flagging itself.** Q28 asks for amendments in the
+health function. The model filtered with `autor_emenda LIKE '%emenda%'`, which also
+matches the literal `SEM EMENDA`. Its answer said the number did not match the
+question and marked the result as not answering it, so the page shows the sentence
+and hides the R$ 215.9 bn. The data dictionary was not edited to fix this case: a fix
+made on the test set would make the 39/40 a trained number.
+
+**Labels revised after the first run.** The first run scored 37/40
+(`report-before-label-revision.md`). All three failures were one ambiguity. Rows with
+`autor_emenda = 'Informação do autor não disponível'` have no author code, like
+`SEM EMENDA`. They add up to R$ 8.3 mn out of R$ 84.8 bn in amendments, and the data
+cannot say whether they count as amendments. Every amendment case now accepts both
+readings, and the reason is recorded in `label_revision`. The agent's prompt did not
+change because of it.
+
+### The loop experiment found no loop
+
+The design called for running the graph without the attempt cap, showing a runaway
+loop in the traces, and then the fix. Six stress questions look answerable but ask for
+data the table doesn't have: a supplier's CNPJ, a commitment number, salaries, tenders,
+a city's own budget, and February 2026 (`evals/stress.jsonl`).
+
+With the cap removed (ceiling 15) and with the cap at 3, the result was the same.
+Five were refused as out of scope. February 2026 took 2 attempts. **No question needed
+more than 2 attempts in any run, so the cap never fired.** It stays in the graph as a
+ceiling on what one question can cost.
+
+### What the live runs changed
+
+The tests were green before the first real call. The real runs and a fresh-context
+review of the branch still found these, each pinned by a test now:
+
+1. **`SUMMARIZE '<path>'` read files from the server.** sqlglot keeps the path as a
+   literal, so no table check saw it. Found by the review. The gate now rejects
+   `SUMMARIZE`, `DESCRIBE`, `PRAGMA` and raw commands. Behind it, the connection runs with
+   `enable_external_access = false`, extension autoload off and settings locked, so a
+   bypass of the parser still cannot reach a file or the network.
+2. **Told the result was empty, the model added `OR TRUE`.** Asked about February 2026,
+   the empty result went back to the model as "check your filters", and the next attempt
+   widened the filter until every row matched. The gate now rejects always-true `OR`
+   branches. The feedback now says an empty result outside the loaded period is
+   correct, and that filters must not be dropped to get rows.
+3. **Answering a different question.** Asked about a commitment number the table doesn't
+   have, the agent answered with the ministry's total and said so in the sentence, but
+   the page would have shown R$ 547.6 bn as the answer. The answer step now returns
+   `answers_question`. When it is false the page shows only the sentence, and the
+   result is not cached. Individual identifiers (commitment number, CNPJ, supplier) were
+   added to the out-of-scope list.
+4. **"No records for February 2026" instead of "the data ends in December 2025".** The
+   loaded period now reaches both the SQL step and the answer step.
+5. **The comparator rejected a correct answer** that returned the year as text
+   (`"2023"`) where the reference returned an integer.
+
+The review also found that a forged `X-Forwarded-For` reset the per-visitor quota,
+that the budget reservation was below the real worst case (US$ 0.006 reserved against
+up to US$ 0.012), and that the cap was not atomic across worker processes. All three
+are fixed with tests.
 
 ## Running it
 
@@ -96,7 +164,7 @@ and nothing else.
 cd backend
 uv sync
 uv run python -m pergunte.load --desde 2023-01      # downloads and loads the data
-uv run pytest -q                                     # 78 tests, no API key needed
+uv run pytest -q                                     # 101 tests, no API key needed
 ANTHROPIC_API_KEY=... uv run uvicorn pergunte.api:app --port 8000
 FAKE_LLM=1 uv run uvicorn pergunte.api:app --port 8000   # canned model, for UI work
 
@@ -116,3 +184,7 @@ code refuses to start otherwise.
   determined one; the daily cap is the real ceiling.
 - **The answer sentence is written by the model** from the query result. The number
   shown above it and the table come from the database, not from the model.
+- **Whether a result answers the question is the model's own judgement**
+  (`answers_question`). It caught every substitution seen so far, but nothing in code
+  checks it.
+- **40 questions, one table, one prompt.** A single case moves accuracy by 2.5 points.
