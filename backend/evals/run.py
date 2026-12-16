@@ -32,9 +32,10 @@ def score_case(case: dict, result: AskResult, db_path: Path) -> bool:
         return result.status == "out_of_scope"
     if result.status != "ok":
         return False
-    expected = run_query(case["reference_sql"], db_path)
     got = QueryResult(columns=result.columns, rows=[tuple(r) for r in result.rows], truncated=result.truncated)
-    return compare(expected, got, ordered=case.get("ordered", False))
+    # also_accept_sql: a second reading the data cannot rule out (see label_revision on the case)
+    references = [case["reference_sql"], *case.get("also_accept_sql", [])]
+    return any(compare(run_query(sql, db_path), got, ordered=case.get("ordered", False)) for sql in references)
 
 
 def _write_report(path: Path, model: str, max_attempts, rows: list[dict]) -> dict:

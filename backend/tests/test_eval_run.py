@@ -18,3 +18,10 @@ def test_answer_case_compares_with_reference(db_path):
     assert score_case(case, res("ok", ["n"], [[6]]), db_path)
     assert not score_case(case, res("ok", ["n"], [[7]]), db_path)
     assert not score_case(case, res("failed"), db_path)
+
+
+def test_alternative_reference_is_accepted(db_path):
+    case = {"id": "Q", "question": "?", "reference_sql": "SELECT count(*) FROM despesas",
+            "also_accept_sql": ["SELECT count(*) - 1 FROM despesas"], "ordered": False}
+    assert score_case(case, res("ok", ["n"], [[5]]), db_path)
+    assert not score_case(case, res("ok", ["n"], [[4]]), db_path)
