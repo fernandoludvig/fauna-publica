@@ -132,6 +132,25 @@ def _extract_day_rows(zip_bytes: bytes, day: date, keys: set[tuple[str, str]]) -
     return pag_rows, emp_rows
 
 
+def _get_with_retry(client, url: str, *, max_retries: int = 3, retry_backoff_s: float = 5.0):
+    """GET with polite retry ONLY on transport errors or HTTP 5xx (never on 403/405/429)."""
+    for attempt in range(max_retries + 1):
+        try:
+            resp = client.get(url)
+        except httpx.TransportError:
+            if attempt >= max_retries:
+                raise
+            if retry_backoff_s > 0:
+                time.sleep(retry_backoff_s * (2**attempt))
+            continue
+        if resp.status_code >= 500 and attempt < max_retries:
+            if retry_backoff_s > 0:
+                time.sleep(retry_backoff_s * (2**attempt))
+            continue
+        return resp
+    raise RuntimeError("unreachable")
+
+
 def load_pagamentos_period(
     con: duckdb.DuckDBPyConnection,
     *,
@@ -140,6 +159,9 @@ def load_pagamentos_period(
     client=None,
     pause_s: float = 5.0,
     recarregar: bool = False,
+    max_retries: int = 3,
+    retry_backoff_s: float = 5.0,
+    progress: bool = False,
 ) -> dict[str, int]:
     """Download CGU daily ZIPs in `[desde, ate]`, filtering to `(ug, numero)` present in `empenhos_obra`."""
     ensure_tables(con)
@@ -156,7 +178,12 @@ def load_pagamentos_period(
             if day in loaded and not recarregar:
                 continue
             dia_str = day.strftime("%Y%m%d")
-            resp = client.get(URL.format(dia=dia_str))
+            resp = _get_with_retry(
+                client,
+                URL.format(dia=dia_str),
+                max_retries=max_retries,
+                retry_backoff_s=retry_backoff_s,
+            )
             if resp.status_code == 404:
                 con.execute("INSERT OR REPLACE INTO pagamentos_carga VALUES (?, ?)", [day, datetime.now()])
                 continue
@@ -183,6 +210,11 @@ def load_pagamentos_period(
             totals["dias"] += 1
             totals["pagamentos"] += len(pag_rows)
             totals["empenhos_cgu"] += len(emp_rows)
+            if progress and (totals["dias"] == 1 or totals["dias"] % 25 == 0):
+                print(
+                    f"  {day.isoformat()}: {totals['dias']} days, {totals['pagamentos']:,} payments, {totals['empenhos_cgu']:,} empenhos_cgu",
+                    flush=True,
+                )
             if pause_s > 0:
                 time.sleep(pause_s)
     finally:
@@ -209,6 +241,7 @@ def main() -> None:
                 ate=date.fromisoformat(args.ate),
                 pause_s=args.pause,
                 recarregar=args.recarregar,
+                progress=True,
             )
             print(f"done: {stats['dias']} days, {stats['pagamentos']} payments, {stats['empenhos_cgu']} empenhos_cgu")
         except Blocked as e:

@@ -99,3 +99,35 @@ def test_load_pagamentos_is_idempotent_and_resumes(tmp_path):
     load_pagamentos_period(con, desde=date(2024, 12, 3), ate=date(2024, 12, 3), client=client3, pause_s=0, recarregar=True)
     assert con.execute("SELECT count(*) FROM pagamentos_obra").fetchone()[0] == 4
     con.close()
+
+
+def test_load_pagamentos_retries_5xx_but_stops_on_403(tmp_path):
+    con = _db_with_empenhos(tmp_path)
+    zbytes = FIXTURE_ZIP.read_bytes()
+    seen = {"20241203": 0, "20241204": 0}
+
+    class FlakyCguClient:
+        def get(self, url: str):
+            day = url.rsplit("/", 1)[-1].split("_")[0]
+            seen[day] = seen.get(day, 0) + 1
+            if day == "20241203" and seen[day] == 1:
+                return FakeResp(status_code=502)
+            if day == "20241203":
+                return FakeResp(zbytes, 200)
+            return FakeResp(status_code=403)
+
+    with pytest.raises(Blocked):
+        load_pagamentos_period(
+            con,
+            desde=date(2024, 12, 3),
+            ate=date(2024, 12, 4),
+            client=FlakyCguClient(),
+            pause_s=0,
+            max_retries=2,
+            retry_backoff_s=0,
+        )
+    assert seen["20241203"] == 2
+    assert seen["20241204"] == 1  # never retried 403
+    assert con.execute("SELECT count(*) FROM pagamentos_obra").fetchone()[0] == 2
+    con.close()
+

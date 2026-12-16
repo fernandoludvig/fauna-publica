@@ -149,6 +149,33 @@ def _flatten_empenho(item: dict) -> tuple:
     )
 
 
+def _get_with_retry(
+    client,
+    url: str,
+    *,
+    params: dict | None = None,
+    max_retries: int = 4,
+    retry_backoff_s: float = 2.0,
+):
+    """GET with polite exponential backoff on transport errors or HTTP 5xx only."""
+    for attempt in range(max_retries + 1):
+        try:
+            resp = client.get(url, params=params)
+        except httpx.TransportError:
+            if attempt >= max_retries:
+                raise
+            if retry_backoff_s > 0:
+                time.sleep(retry_backoff_s * (2**attempt))
+            continue
+        status = getattr(resp, "status_code", 200)
+        if status >= 500 and attempt < max_retries:
+            if retry_backoff_s > 0:
+                time.sleep(retry_backoff_s * (2**attempt))
+            continue
+        return resp
+    raise RuntimeError("unreachable")
+
+
 def _fetch_paginated(
     client,
     endpoint: str,
@@ -159,6 +186,8 @@ def _fetch_paginated(
     pause_s: float = 1.0,
     extra_params: dict | None = None,
     progress: bool = False,
+    max_retries: int = 4,
+    retry_backoff_s: float = 2.0,
 ) -> Path:
     """Download all pages of an endpoint into a JSONL checkpoint file, resuming if interrupted."""
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -169,6 +198,8 @@ def _fetch_paginated(
     if meta.get("extra_params") != extra_params:
         meta = {}
     if meta.get("complete") and jsonl_path.exists():
+        if progress:
+            print(f"  {endpoint}: already complete ({meta.get('total_pages')} pages)", flush=True)
         return jsonl_path
 
     start_page = int(meta.get("last_page", 0)) + 1
@@ -181,7 +212,13 @@ def _fetch_paginated(
     with jsonl_path.open(mode, encoding="utf-8") as out:
         while total_pages is None or page <= total_pages:
             params = {"pagina": page, "tamanho_da_pagina": page_size, **(extra_params or {})}
-            resp = client.get(f"{base_url.rstrip('/')}/{endpoint}", params=params)
+            resp = _get_with_retry(
+                client,
+                f"{base_url.rstrip('/')}/{endpoint}",
+                params=params,
+                max_retries=max_retries,
+                retry_backoff_s=retry_backoff_s,
+            )
             resp.raise_for_status()
             payload = resp.json()
             items = payload.get("data") or []
@@ -201,7 +238,7 @@ def _fetch_paginated(
                 ),
                 encoding="utf-8",
             )
-            if progress and (page == 1 or page % 10 == 0 or complete):
+            if progress and (page == 1 or page % 50 == 0 or complete):
                 print(f"  {endpoint}: page {page}/{total_pages}", flush=True)
             if complete:
                 break
@@ -230,6 +267,8 @@ def load_obras(
     situacao: str | None = None,
     endpoints: tuple[str, ...] = ENDPOINTS,
     progress: bool = False,
+    max_retries: int = 4,
+    retry_backoff_s: float = 2.0,
 ) -> dict[str, int]:
     """Fetch Obrasgov tables (resumable) and atomically replace them in DuckDB.
 
@@ -243,7 +282,12 @@ def load_obras(
     if own_client:
         client = httpx.Client(follow_redirects=True, timeout=60, headers={"User-Agent": USER_AGENT})
     try:
-        resp = client.get(f"{base_url.rstrip('/')}/data-atualizacao")
+        resp = _get_with_retry(
+            client,
+            f"{base_url.rstrip('/')}/data-atualizacao",
+            max_retries=max_retries,
+            retry_backoff_s=retry_backoff_s,
+        )
         resp.raise_for_status()
         atualizado_em = _parse_date(resp.json().get("data_ultima_atualizacao"))
 
@@ -258,6 +302,8 @@ def load_obras(
                 pause_s=pause_s,
                 extra_params=proj_params if ep == "projeto-investimento" else None,
                 progress=progress,
+                max_retries=max_retries,
+                retry_backoff_s=retry_backoff_s,
             )
             for ep in ENDPOINTS
             if ep in selected

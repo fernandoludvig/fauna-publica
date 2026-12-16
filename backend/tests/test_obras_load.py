@@ -180,3 +180,31 @@ def test_load_obras_partial_endpoints_creates_empty_companion_tables(tmp_path):
         assert con.execute(f"SELECT count(*) FROM {empty_table}").fetchone()[0] == 0
     con.close()
 
+
+def test_load_obras_retries_transient_5xx(tmp_path):
+    pages = _fixture_pages()
+    attempts = {"count": 0}
+
+    class Flaky503Client(FakeHttpClient):
+        def get(self, url: str, params: dict | None = None):
+            endpoint = url.rstrip("/").split("/")[-1]
+            if endpoint == "empenho" and attempts["count"] == 0:
+                attempts["count"] += 1
+                return FakeResponse({}, status_code=503)
+            return super().get(url, params=params)
+
+    con = duckdb.connect(str(tmp_path / "retry.duckdb"))
+    counts = load_obras(
+        con,
+        client=Flaky503Client(pages),
+        state_dir=tmp_path / "state",
+        pause_s=0,
+        endpoints=("empenho",),
+        max_retries=2,
+        retry_backoff_s=0,
+    )
+    assert attempts["count"] == 1
+    assert counts["empenhos_obra"] == 3
+    con.close()
+
+
