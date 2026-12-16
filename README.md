@@ -4,7 +4,7 @@ Ask a question in Portuguese about Brazilian federal spending ("Quais os 5 órg�
 mais pagaram em 2024?") and get the number, a chart or a table, together with the path
 that produced it: the SQL that ran, how many attempts it took and what it cost.
 
-Under the page is a small agent: it writes SQL over 2.4 million rows of open data, runs
+Under the page is a small agent: it writes SQL over 3.1 million rows of open data, runs
 it, reads the database's error when it fails, fixes the query, and **stops after three
 attempts**. The loop bound, the read-only SQL gate and the daily spend cap are the
 engineering; the model is the easy part.
@@ -55,7 +55,8 @@ charges the full reservation rather than nothing.
 
 "Despesas — execução" from Portal da Transparência (CGU): one CSV per month,
 Latin-1, `;`-separated, decimal commas, 47 columns. Loaded months: January 2023 to
-December 2025, 2,383,062 rows, 177 MB in DuckDB.
+November 2026 (47 months), 3,092,018 rows, 232 MB in DuckDB. December 2026 is not
+published yet.
 
 Things the data does that the model has to be told (`backend/pergunte/schema.md`):
 
@@ -68,7 +69,8 @@ Things the data does that the model has to be told (`backend/pergunte/schema.md`
 
 The portal pages sit behind a bot check; only the download server is used. That server
 blocks bursts: after 36 consecutive downloads it answered 405 to everything. The loader
-now pauses between files, skips loaded months and stops with a message.
+now pauses between files, skips loaded months and stops with a message. The 2026 months
+went in on a second run, once the block had lifted.
 
 ## Evaluation
 
@@ -88,24 +90,27 @@ uv run python -m evals.run --model claude-haiku-5-5 --max-attempts none   # loop
 
 ### Results
 
-Claude Haiku 5.5, effort `low`, at most 3 SQL attempts, run on 2026-12-16
-(`backend/evals/report.md`):
+Claude Haiku 5.5, effort `low`, at most 3 SQL attempts, on the January 2023 to
+November 2026 data, run on 2026-12-16 (`backend/evals/report.md`):
 
 | | |
 |---|---|
 | Execution accuracy | **39/40** |
 | SQL attempts per in-scope question | 1.0 on average, never more than 1 |
-| Cost | US$ 0.014 for the 40 questions, US$ 0.00034 per question |
-| p50 latency | 3.2 s |
+| Cost | US$ 0.014 for the 40 questions, US$ 0.00035 per question |
+| p50 latency | 3.5 s |
 
 Haiku was enough, so Sonnet was not tested.
 
-**The one failure is the agent flagging itself.** Q28 asks for amendments in the
-health function. The model filtered with `autor_emenda LIKE '%emenda%'`, which also
-matches the literal `SEM EMENDA`. Its answer said the number did not match the
-question and marked the result as not answering it, so the page shows the sentence
-and hides the R$ 215.9 bn. The data dictionary was not edited to fix this case: a fix
-made on the test set would make the 39/40 a trained number.
+**The one failure is always an amendment filter, and the question varies between runs.**
+On the 2023–2025 data the miss was Q28: the model filtered with
+`autor_emenda LIKE '%emenda%'`, which also matches the literal `SEM EMENDA`. It said the
+number did not match the question and marked the result as not answering it, so the
+page hid the R$ 215.9 bn. On the current data it was Q25: it filtered with
+`LIKE '%/ emenda%'` and warned the total might be undercounted. Each run gets 39/40, but
+run-to-run variance moves the miss to a different question. The data dictionary was not
+edited to fix these cases: a fix made on the test set would make the 39/40 a trained
+number.
 
 **Labels revised after the first run.** The first run scored 37/40
 (`report-before-label-revision.md`). All three failures were one ambiguity. Rows with
@@ -179,7 +184,8 @@ code refuses to start otherwise.
 ## Known limits
 
 - **One table, one source.** No salaries, contracts, revenues or state budgets.
-- **2026 is not loaded yet**: the download server was blocking when the load ran.
+- **December 2026 is not published yet.** Run the loader again when it is; it only
+  downloads months it doesn't have.
 - **Per-visitor quota is per IP**, hashed with a salt. It stops casual abuse, not a
   determined one; the daily cap is the real ceiling.
 - **The answer sentence is written by the model** from the query result. The number

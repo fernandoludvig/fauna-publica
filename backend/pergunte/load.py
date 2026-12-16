@@ -155,7 +155,8 @@ def download_month(ano_mes: str, dest: Path) -> Path | None:
     if resp.status_code == 404:
         return None
     if resp.status_code in (403, 405, 429):
-        raise Blocked(f"{ano_mes}: server answered {resp.status_code}; it blocks bursts of downloads, try again later")
+        # the bucket answers 403 for a month not published yet, and 403/405 when it blocks a burst
+        raise Blocked(f"{ano_mes}: server answered {resp.status_code} (not published yet, or blocking a burst of downloads)")
     resp.raise_for_status()
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
