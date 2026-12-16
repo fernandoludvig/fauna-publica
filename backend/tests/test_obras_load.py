@@ -208,3 +208,44 @@ def test_load_obras_retries_transient_5xx(tmp_path):
     con.close()
 
 
+def test_load_obras_by_obra_ids_filters_and_resumes(tmp_path):
+    pages = _fixture_pages()
+    calls: list[tuple[str, str | None]] = []
+    failed_once = {"done": False}
+
+    class ByIdClient:
+        def get(self, url: str, params: dict | None = None):
+            ep = url.rstrip("/").split("/")[-1]
+            oid = (params or {}).get("id_projeto_investimento")
+            calls.append((ep, oid))
+            if ep == "empenho" and oid == "85472.26-00" and not failed_once["done"]:
+                failed_once["done"] = True
+                raise RuntimeError("interrupted mid-batch")
+            if ep == "data-atualizacao":
+                return FakeResponse(pages[ep][0])
+            raw_items = pages[ep][0]["data"]
+            if oid is not None:
+                raw_items = [x for x in raw_items if str(x.get("id_projeto_investimento")) == oid]
+            return FakeResponse({"data": raw_items, "total_pages": 1, "total_items": len(raw_items), "page_number": 1, "page_size": 100})
+
+    state_dir = tmp_path / "by_id_state"
+    con = duckdb.connect(str(tmp_path / "by_id.duckdb"))
+
+    with pytest.raises(RuntimeError, match="interrupted mid-batch"):
+        load_obras(con, client=ByIdClient(), state_dir=state_dir, pause_s=0, situacao="Paralisada", by_obra_ids=True)
+
+    # Second run resumes without re-fetching already completed obra_ids for empenho
+    calls.clear()
+    counts = load_obras(con, client=ByIdClient(), state_dir=state_dir, pause_s=0, situacao="Paralisada", by_obra_ids=True)
+    empenho_ids_run2 = [oid for ep, oid in calls if ep == "empenho"]
+    assert "50252.12-50" not in empenho_ids_run2  # already checkpointed before interruption
+    assert "85472.26-00" in empenho_ids_run2
+    assert counts["obras"] == 3
+    assert counts["obras_municipios"] == 3
+    assert counts["paralisacoes"] == 3
+    assert counts["execucao_fisica"] == 2
+    assert counts["empenhos_obra"] == 2  # excludes unrelated obra 39469.52-82
+    con.close()
+
+
+

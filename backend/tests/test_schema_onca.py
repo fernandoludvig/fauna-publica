@@ -234,3 +234,22 @@ def test_onca_graph_omits_coverage_notes_when_full_tables_loaded(tmp_path):
         assert "Tabelas ainda sem registros" not in text
 
 
+def test_onca_empty_pagamentos_returns_unavailable_without_number(tmp_path):
+    db = _make_obras_db(tmp_path)  # has obras/empenhos/etc. but 0 rows in pagamentos_obra
+    sql = (
+        "SELECT coalesce(sum(p.valor_pago + p.rp_pagos), 0) AS total_pago, "
+        "count(DISTINCT CASE WHEN p.codigo_pagamento IS NOT NULL THEN o.id END) AS obras_com_pagamento, "
+        "count(DISTINCT o.id) AS total_obras "
+        "FROM obras o LEFT JOIN empenhos_obra e ON o.id = e.id_obra "
+        "LEFT JOIN pagamentos_obra p ON e.ug = p.ug AND e.numero = p.numero"
+    )
+    # Even if the model tried to return R$ 0 with answers_question=True, graph enforces the v1 no-payment rule
+    llm = FakeLLM(sqls=[sql], answer_text="Foram pagos R$ 0 (pagamentos encontrados para 0 de 3 obras).", answers_question=True)
+    r = ask(build_graph(llm, db, agent=AGENTS["onca"]), "Quanto já foi pago em obras paralisadas?")
+    assert r.status == "ok"
+    assert r.answers_question is False
+    assert r.rows == [] and r.chart is None
+    assert "valor pago ainda não está disponível nesta versão" in r.text.lower()
+
+
+

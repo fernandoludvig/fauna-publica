@@ -83,10 +83,17 @@ def _loaded_period(db_path: Path, period_sql: str) -> str:
     return f"{_format_period_bound(row[0])} a {_format_period_bound(row[1])}"
 
 
-def _agent_coverage_notes(db_path: Path, agent: Agent) -> str:
+PAGAMENTOS_UNAVAILABLE_TEXT = (
+    "O valor pago ainda não está disponível nesta versão. Por enquanto, a Pinta consulta "
+    "as obras federais paralisadas (Obrasgov), o histórico de paralisações, o percentual de "
+    "execução física, os municípios e os valores previsto e empenhado."
+)
+
+
+def _agent_coverage_state(db_path: Path, agent: Agent) -> tuple[str, set[str]]:
     """Describe any partial-slice or empty companion tables so the agent never hallucinates zeros."""
     if agent.key != "onca":
-        return ""
+        return "", set()
     from pergunte.sqlguard import connect_read_only
 
     companion = (
@@ -111,20 +118,29 @@ def _agent_coverage_notes(db_path: Path, agent: Agent) -> str:
                     "obras concluídas, em execução ou o total geral de todas as obras federais, informe claramente que "
                     "esta carga inicial traz apenas obras atualmente paralisadas."
                 )
-        empty_tables: list[str] = []
+        empty_names: set[str] = set()
+        empty_desc: list[str] = []
         for table, desc in companion:
             if table not in tables or con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0:
-                empty_tables.append(f"{table} ({desc})")
-        if empty_tables:
+                empty_names.add(table)
+                empty_desc.append(f"{table} ({desc})")
+        if "pagamentos_obra" in empty_names:
+            notes.append(
+                "Regra de pagamentos nesta versão: o valor pago ainda não está disponível nesta versão "
+                "(a tabela pagamentos_obra está vazia). Se a pergunta pedir valor pago ou pagamentos de obras, "
+                "responda exatamente que o valor pago ainda não está disponível nesta versão — sem número, sem R$ 0 "
+                "e sem dizer 'pagamentos encontrados para 0 de X obras' — e marque answers_question como false."
+            )
+        if empty_desc:
             notes.append(
                 "Tabelas ainda sem registros nesta carga inicial: "
-                + ", ".join(empty_tables)
+                + ", ".join(empty_desc)
                 + ". NÃO responda que o valor pago, empenhado ou percentual é zero quando depender dessas tabelas; "
                 "explique honestamente que esses dados complementares ainda não foram carregados nesta versão inicial da base."
             )
     finally:
         con.close()
-    return "\n".join(notes)
+    return "\n".join(notes), empty_names
 
 
 def _call_classify(llm: LLM, question: str, prompt: str):
@@ -155,7 +171,7 @@ def _call_answer(llm: LLM, question: str, sql: str, result: QueryResult, context
 def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_attempts: int | None = 3):
     limit = max_attempts if max_attempts is not None else SAFETY_CEILING
     period = _loaded_period(db_path, agent.period_sql)
-    coverage_notes = _agent_coverage_notes(db_path, agent)
+    coverage_notes, empty_tables = _agent_coverage_state(db_path, agent)
     extra_block = f"\n\n{coverage_notes}" if coverage_notes else ""
     schema = f"{schema_prompt(agent.schema_file)}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo.{extra_block}"
     answer_context = f"Período carregado na base: {period}.{extra_block}"
@@ -184,6 +200,8 @@ def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_atte
         return {"result": result}
 
     def respond(s: State) -> State:
+        if agent.key == "onca" and "pagamentos_obra" in empty_tables and "pagamentos_obra" in (s.get("sql") or "").lower():
+            return {"text": PAGAMENTOS_UNAVAILABLE_TEXT, "status": "ok", "answers": False, "cost": s["cost"]}
         text, answers, usage = _call_answer(
             llm,
             s["question"],

@@ -248,12 +248,89 @@ def _fetch_paginated(
     return jsonl_path
 
 
+def _fetch_by_obra_ids(
+    client,
+    endpoint: str,
+    obra_ids: list[str],
+    state_dir: Path,
+    *,
+    base_url: str = BASE_URL,
+    page_size: int = PAGE_SIZE,
+    pause_s: float = 1.0,
+    progress: bool = False,
+    max_retries: int = 4,
+    retry_backoff_s: float = 2.0,
+) -> Path:
+    """Download an endpoint filtered by each `id_projeto_investimento`, resuming via JSONL checkpoints."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = state_dir / f"{endpoint}.by_id.jsonl"
+    meta_path = state_dir / f"{endpoint}.by_id.meta.json"
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    done_ids: set[str] = set(meta.get("done_ids") or [])
+    if meta.get("complete") and jsonl_path.exists() and set(obra_ids) <= done_ids:
+        if progress:
+            print(f"  {endpoint} (by_id): already complete ({len(obra_ids)} obras)", flush=True)
+        return jsonl_path
+
+    mode = "a" if done_ids and jsonl_path.exists() else "w"
+    if mode == "w":
+        done_ids = set()
+
+    total = len(obra_ids)
+    with jsonl_path.open(mode, encoding="utf-8") as out:
+        for idx, obra_id in enumerate(obra_ids, 1):
+            if obra_id in done_ids:
+                continue
+            page = 1
+            total_pages: int | None = None
+            while total_pages is None or page <= total_pages:
+                params = {
+                    "id_projeto_investimento": obra_id,
+                    "pagina": page,
+                    "tamanho_da_pagina": page_size,
+                }
+                resp = _get_with_retry(
+                    client,
+                    f"{base_url.rstrip('/')}/{endpoint}",
+                    params=params,
+                    max_retries=max_retries,
+                    retry_backoff_s=retry_backoff_s,
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                items = payload.get("data") or []
+                for item in items:
+                    out.write(json.dumps(item, ensure_ascii=False) + "\n")
+                out.flush()
+                total_pages = int(payload.get("total_pages") or page)
+                if page >= total_pages or not items:
+                    break
+                page += 1
+                if pause_s > 0:
+                    time.sleep(pause_s)
+            done_ids.add(obra_id)
+            complete = len(done_ids) >= total and set(obra_ids) <= done_ids
+            meta_path.write_text(
+                json.dumps({"done_ids": sorted(done_ids), "total": total, "complete": complete}),
+                encoding="utf-8",
+            )
+            if progress and (idx == 1 or idx % 50 == 0 or idx == total):
+                print(f"  {endpoint} (by_id): {idx}/{total} obras", flush=True)
+            if pause_s > 0 and idx < total:
+                time.sleep(pause_s)
+    return jsonl_path
+
+
 def _iter_jsonl(path: Path):
     with path.open(encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
                 yield json.loads(line)
+
+
+BY_ID_ENDPOINTS = ("geometria", "execucao-fisica", "empenho")
 
 
 def load_obras(
@@ -266,6 +343,7 @@ def load_obras(
     pause_s: float = 1.0,
     situacao: str | None = None,
     endpoints: tuple[str, ...] = ENDPOINTS,
+    by_obra_ids: bool = False,
     progress: bool = False,
     max_retries: int = 4,
     retry_backoff_s: float = 2.0,
@@ -273,7 +351,9 @@ def load_obras(
     """Fetch Obrasgov tables (resumable) and atomically replace them in DuckDB.
 
     When `endpoints` is a subset of `ENDPOINTS`, skipped tables are still created empty with
-    their full schema so queries never fail on missing tables.
+    their full schema so queries never fail on missing tables. When `by_obra_ids=True`,
+    `geometria`, `execucao-fisica`, and `empenho` are fetched only for the `id_projeto_investimento`
+    values returned by `projeto-investimento`.
     """
     from pergunte.pagamentos_load import ensure_tables as ensure_pagamentos_tables
 
@@ -292,8 +372,13 @@ def load_obras(
         atualizado_em = _parse_date(resp.json().get("data_ultima_atualizacao"))
 
         proj_params = {"situacao": situacao} if situacao else None
-        files = {
-            ep: _fetch_paginated(
+        files: dict[str, Path] = {}
+        for ep in ENDPOINTS:
+            if ep not in selected:
+                continue
+            if by_obra_ids and ep in BY_ID_ENDPOINTS:
+                continue
+            files[ep] = _fetch_paginated(
                 client,
                 ep,
                 state_dir,
@@ -305,9 +390,30 @@ def load_obras(
                 max_retries=max_retries,
                 retry_backoff_s=retry_backoff_s,
             )
-            for ep in ENDPOINTS
-            if ep in selected
-        }
+
+        if by_obra_ids and "projeto-investimento" in files:
+            obra_ids = sorted(
+                {
+                    _str(x.get("id_projeto_investimento"))
+                    for x in _iter_jsonl(files["projeto-investimento"])
+                    if _str(x.get("id_projeto_investimento"))
+                }
+            )
+            for ep in BY_ID_ENDPOINTS:
+                if ep not in selected:
+                    continue
+                files[ep] = _fetch_by_obra_ids(
+                    client,
+                    ep,
+                    obra_ids,
+                    state_dir,
+                    base_url=base_url,
+                    page_size=page_size,
+                    pause_s=pause_s,
+                    progress=progress,
+                    max_retries=max_retries,
+                    retry_backoff_s=retry_backoff_s,
+                )
     finally:
         if own_client:
             client.close()
@@ -432,12 +538,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Load Obrasgov federal public works into DuckDB")
     p.add_argument("--db", type=Path, default=Path("data/orcamento.duckdb"))
     p.add_argument("--state", type=Path, default=Path("data/obras_state"))
-    p.add_argument("--pause", type=float, default=1.0, help="seconds between API pages")
+    p.add_argument("--pause", type=float, default=1.0, help="seconds between API requests")
     p.add_argument("--recarregar", action="store_true", help="discard saved pagination checkpoints")
     p.add_argument(
         "--apenas-paralisadas",
         action="store_true",
-        help="load only currently stalled works (situacao=Paralisada) and full paralysis history",
+        help="load only currently stalled works (situacao=Paralisada) plus their municipalities, execution, empenhos, and full paralysis history",
     )
     args = p.parse_args()
 
@@ -450,7 +556,7 @@ def main() -> None:
         kwargs = {"state_dir": args.state, "pause_s": args.pause, "progress": True}
         if args.apenas_paralisadas:
             kwargs["situacao"] = "Paralisada"
-            kwargs["endpoints"] = ("projeto-investimento", "historico-situacao-cancelada-paralisada")
+            kwargs["by_obra_ids"] = True
         counts = load_obras(con, **kwargs)
         for table, n in counts.items():
             print(f"{table}: {n:,} rows")
