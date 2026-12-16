@@ -43,7 +43,7 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
 }
 
 export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
-  const W = 640, H = 240, L = 84, R = 12, T = 12, B = 28;
+  const W = 640, H = 240, L = 84, R = 28, T = 12, B = 28;
   const values = rows.map((r) => Number(r[1]));
   const max = Math.max(...values, 0);
   const min = Math.min(...values, 0);
