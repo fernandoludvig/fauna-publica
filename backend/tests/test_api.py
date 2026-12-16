@@ -1,0 +1,84 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from fakes import FakeLLM
+from pergunte.api import create_app
+
+GOOD = "SELECT sum(valor_pago) AS total FROM despesas"
+
+
+@pytest.fixture
+def make(db_path, big_db_path, tmp_path):
+    def _make(llm=None, cap=0.90, per_ip=20, db=None, estimate=0.001):
+        app = create_app(
+            llm=llm or FakeLLM(sqls=[GOOD] * 10),
+            db_path=db or db_path,
+            guard_path=tmp_path / "guard.sqlite",
+            cap_usd=cap,
+            per_ip_per_day=per_ip,
+            estimate_usd=estimate,
+        )
+        return TestClient(app), app
+
+    return _make
+
+
+def test_ask_ok(make):
+    client, _ = make()
+    r = client.post("/api/ask", json={"question": "Quanto foi pago?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "ok" and body["chart"] == "number" and body["attempts"] == 1
+
+
+def test_rejects_long_question(make):
+    client, _ = make()
+    assert client.post("/api/ask", json={"question": "x" * 301}).status_code == 400
+    assert client.post("/api/ask", json={"question": "   "}).status_code == 400
+
+
+def test_cache_hit_spends_nothing(make):
+    client, app = make()
+    client.post("/api/ask", json={"question": "Quanto foi pago?"})
+    spent = app.state.budget.spent_today()
+    r = client.post("/api/ask", json={"question": "quanto foi PAGO?"})
+    assert r.status_code == 200 and r.json()["cached"] is True
+    assert app.state.budget.spent_today() == spent
+
+
+def test_budget_exhausted_returns_503(make):
+    client, _ = make(cap=0.0005, estimate=0.001)
+    r = client.post("/api/ask", json={"question": "Quanto foi pago?"})
+    assert r.status_code == 503 and r.json()["error"] == "teto_diario"
+
+
+def test_rate_limit_returns_429(make):
+    client, _ = make(per_ip=1)
+    assert client.post("/api/ask", json={"question": "a?"}).status_code == 200
+    r = client.post("/api/ask", json={"question": "b?"})
+    assert r.status_code == 429 and r.json()["error"] == "limite_diario_visitante"
+
+
+def test_truncated_flag_passes_through(make, big_db_path):
+    client, _ = make(llm=FakeLLM(sqls=["SELECT mes FROM despesas"]), db=big_db_path)
+    body = client.post("/api/ask", json={"question": "todas as linhas"}).json()
+    assert body["truncated"] is True and len(body["rows"]) == 1000
+
+
+def test_model_error_becomes_failed_answer(make):
+    class Broken(FakeLLM):
+        def classify(self, question):
+            raise RuntimeError("api down")
+
+    client, app = make(llm=Broken())
+    r = client.post("/api/ask", json={"question": "Quanto foi pago?"})
+    assert r.status_code == 200 and r.json()["status"] == "failed"
+    assert app.state.budget.spent_today() > 0  # the reservation is charged, never silently dropped
+
+
+def test_meta_has_download_date(make):
+    client, _ = make()
+    body = client.get("/api/meta").json()
+    assert len(body["baixado_em"]) == 10 and body["baixado_em"][2] == "/"
+    assert body["periodo"] == {"inicio": "2024-11", "fim": "2024-11"}
+    assert len(body["exemplos"]) == 5
