@@ -152,10 +152,21 @@ export default function Home() {
 
   function goHome() {
     setState({ kind: "idle" });
+    setSelected("auto");
     setDraftLength(0);
     setInputFocused(false);
     setHoveringMascot(null);
     setPokeMessage(null);
+  }
+
+  function openAgentChat(who: AgentKey) {
+    setState({ kind: "idle" });
+    setSelected(who);
+    setHoveringMascot(null);
+    setPokeMessage(null);
+    window.requestAnimationFrame(() => {
+      document.getElementById("question-input")?.focus();
+    });
   }
 
   async function submit(q: string, overrideAgent?: SelectedAgent) {
@@ -207,17 +218,23 @@ export default function Home() {
       ? "Oi! Pergunte onde o dinheiro do orçamento federal foi parar."
       : selected === "onca"
         ? "Oi! Eu sou a Pinta. Pergunte sobre obras públicas federais e obras paradas."
-        : "Pergunte sobre gastos federais (Tuca) ou obras paradas (Pinta).";
+        : "Clique no Tuca ou na Pinta — ou pergunte aqui direto.";
 
   if (pokeMessage) {
     speechKey = pokeMessage;
     speechText = pokeMessage;
   } else if (hoveringMascot === "tuca") {
-    speechKey = "hover-tuca";
-    speechText = "Tuca na escuta! Pode clicar em mim ou perguntar sobre despesas.";
+    speechKey = `hover-tuca-${selected}`;
+    speechText =
+      selected === "auto"
+        ? "Clique em mim para abrir o chat sobre gastos federais!"
+        : "Tuca na escuta! Pergunte sobre despesas do orçamento federal.";
   } else if (hoveringMascot === "onca") {
-    speechKey = "hover-onca";
-    speechText = "Pinta na área! Posso investigar obras federais e paralisações.";
+    speechKey = `hover-onca-${selected}`;
+    speechText =
+      selected === "auto"
+        ? "Clique em mim para abrir o chat sobre obras paralisadas!"
+        : "Pinta na área! Pergunte sobre obras federais e paralisações.";
   } else if (draftLength > 0) {
     speechKey = "typing";
     speechText = "Aperte Enter que a gente busca nos dados.";
@@ -307,7 +324,7 @@ export default function Home() {
                     mood={heroMood}
                     lookAt={heroLookAt}
                     onHoverChange={(h) => setHoveringMascot(h ? "tuca" : null)}
-                    onPoke={(c, m) => handlePoke("tuca", c, m)}
+                    onPoke={() => openAgentChat("tuca")}
                     className="h-32 w-32 sm:h-40 sm:w-40"
                   />
                   <Onca
@@ -315,7 +332,7 @@ export default function Home() {
                     mood={heroMood}
                     lookAt={heroLookAt}
                     onHoverChange={(h) => setHoveringMascot(h ? "onca" : null)}
-                    onPoke={(c, m) => handlePoke("onca", c, m)}
+                    onPoke={() => openAgentChat("onca")}
                     className="h-32 w-32 sm:h-40 sm:w-40"
                   />
                 </div>
