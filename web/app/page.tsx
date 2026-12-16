@@ -9,7 +9,9 @@ import {
 import { BarChart, LineChart } from "./Chart";
 import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API =
+  process.env.NEXT_PUBLIC_API_URL ??
+  (process.env.NODE_ENV === "production" ? "https://pergunte-ao-orcamento-api.onrender.com" : "http://localhost:8000");
 const REPO = "https://github.com/fernandoludvig/pergunte-ao-orcamento";
 const MAX_CHARS = 300;
 const MAX_ATTEMPTS = 3;
