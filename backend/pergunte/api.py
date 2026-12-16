@@ -35,7 +35,8 @@ def _client_ip(request: Request) -> str:
     if os.environ.get("TRUST_PROXY") == "1":
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            # proxies append; the rightmost hop is the one our proxy saw, the rest is client-written
+            return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 

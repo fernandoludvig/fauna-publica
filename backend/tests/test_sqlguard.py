@@ -71,3 +71,32 @@ def test_run_query_is_read_only(db_path):
 def test_timeout(big_db_path):
     with pytest.raises(TimeoutError):
         run_query("SELECT count(*) FROM despesas a, despesas b, despesas c, despesas d", big_db_path, timeout_s=0.5)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM (SUMMARIZE 'x.csv')",
+    "SUMMARIZE 'x.csv'",
+    "SELECT * FROM (DESCRIBE SELECT 1)",
+    "SELECT * FROM (SUMMARIZE 'https://example.com/x.csv')",
+])
+def test_rejects_summarize_and_describe(sql):
+    with pytest.raises(SqlRejected):
+        validate_sql(sql)
+
+
+def test_connection_blocks_external_access_even_if_validation_is_bypassed(db_path, tmp_path):
+    import duckdb
+
+    from pergunte.sqlguard import connect_read_only
+
+    secret = tmp_path / "secret.csv"
+    secret.write_text("a\nsegredo\n")
+    con = connect_read_only(db_path)
+    try:
+        with pytest.raises(duckdb.Error):
+            con.execute(f"SELECT * FROM read_csv('{secret}')").fetchall()
+        with pytest.raises(duckdb.Error):
+            con.execute("SET enable_external_access = true")
+        assert con.execute("SELECT count(*) FROM despesas").fetchone()[0] == 6
+    finally:
+        con.close()

@@ -82,3 +82,13 @@ def test_meta_has_download_date(make):
     assert len(body["baixado_em"]) == 10 and body["baixado_em"][2] == "/"
     assert body["periodo"] == {"inicio": "2024-11", "fim": "2024-11"}
     assert len(body["exemplos"]) == 5
+
+
+def test_spoofed_forwarded_for_does_not_reset_quota(make, monkeypatch):
+    # the proxy appends the real client IP at the end; the first values are whatever the client sent
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    client, _ = make(per_ip=1)
+    h1 = {"x-forwarded-for": "1.1.1.1, 203.0.113.9"}
+    h2 = {"x-forwarded-for": "9.9.9.9, 203.0.113.9"}
+    assert client.post("/api/ask", json={"question": "a?"}, headers=h1).status_code == 200
+    assert client.post("/api/ask", json={"question": "b?"}, headers=h2).status_code == 429

@@ -54,12 +54,23 @@ class _Store:
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
         # sqlite3's own context manager commits but never closes; close every connection
-        conn = sqlite3.connect(self.path, timeout=10)
+        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         try:
-            with conn:
-                yield conn
+            yield conn
         finally:
             conn.close()
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        """Read-then-write under BEGIN IMMEDIATE, so other processes (uvicorn --workers) wait their turn."""
+        with self.lock, self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                yield c
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
 
     def day(self) -> str:
         return self.now().astimezone(self.tz).date().isoformat()
@@ -81,7 +92,7 @@ class Budget(_Store):
         return row[0]
 
     def reserve(self, estimate_usd: float) -> str | None:
-        with self.lock, self._conn() as c:
+        with self._write() as c:
             if self._committed(c) + estimate_usd > self.cap + 1e-12:
                 return None
             rid = uuid.uuid4().hex
@@ -89,7 +100,7 @@ class Budget(_Store):
             return rid
 
     def settle(self, reservation_id: str, actual_usd: float) -> None:
-        with self.lock, self._conn() as c:
+        with self._write() as c:
             c.execute("UPDATE spend SET usd = ?, pending = 0 WHERE id = ?", (actual_usd, reservation_id))
 
     def spent_today(self) -> float:
@@ -105,7 +116,7 @@ class RateLimiter(_Store):
 
     def allow(self, ip: str) -> bool:
         h = hashlib.sha256(f"{self.salt}:{ip}".encode()).hexdigest()
-        with self.lock, self._conn() as c:
+        with self._write() as c:
             day = self.day()
             row = c.execute("SELECT n FROM visits WHERE day = ? AND ip_hash = ?", (day, h)).fetchone()
             n = row[0] if row else 0
@@ -131,5 +142,5 @@ class AnswerCache(_Store):
         return json.loads(row[0]) if row else None
 
     def put(self, question: str, result: dict) -> None:
-        with self.lock, self._conn() as c:
+        with self._write() as c:
             c.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (normalize_question(question), json.dumps(result, ensure_ascii=False)))

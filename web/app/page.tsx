@@ -138,11 +138,13 @@ function AnswerCard({ answer }: { answer: Answer }) {
     );
   }
   const single = answer.chart === "number";
+  // the value column: the first numeric one (a label like "Ministério da Saúde" may come first)
+  const heroIndex = single ? answer.rows[0].findIndex((v) => typeof v === "number") : -1;
   return (
     <div className="card space-y-5 p-5">
-      {single && typeof answer.rows[0]?.[0] === "number" && (
-        <p className="text-4xl font-semibold tabular-nums" title={fullBRL(answer.rows[0][0] as number)}>
-          {isMoneyColumn(answer.columns[0]) ? compactBRL(answer.rows[0][0] as number) : String(answer.rows[0][0])}
+      {single && heroIndex >= 0 && (
+        <p className="text-4xl font-semibold tabular-nums" title={fullBRL(answer.rows[0][heroIndex] as number)}>
+          {isMoneyColumn(answer.columns[heroIndex]) ? compactBRL(answer.rows[0][heroIndex] as number) : String(answer.rows[0][heroIndex])}
         </p>
       )}
       <p className="text-lg leading-relaxed">{answer.text}</p>

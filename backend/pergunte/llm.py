@@ -49,10 +49,20 @@ def cost_usd(model: str, usage: Usage) -> float:
     ) / 1_000_000
 
 
+# Output ceilings per call (thinking included). The reservation below is derived from these.
+MAX_TOKENS = {"classify": 1_000, "generate": 4_000, "answer": 2_000}
+# Input upper bounds per call, uncached: prompt + dictionary (~3k) + earlier attempts / 50 result rows.
+MAX_INPUT = {"classify": 1_500, "generate": 12_000, "answer": 8_000}
+SQL_ATTEMPTS = 3
+
+
 def estimate_question_usd(model: str) -> float:
-    """Worst case reserved against the daily cap: 5 calls (classify, 3 SQL attempts, answer),
-    each 5,000 uncached input tokens and 1,500 output tokens (thinking included)."""
-    return cost_usd(model, Usage(input_tokens=5 * 5_000, output_tokens=5 * 1_500))
+    """Worst case reserved against the daily cap: every call hits its max_tokens, 3 SQL attempts."""
+    calls = {"classify": 1, "generate": SQL_ATTEMPTS, "answer": 1}
+    return cost_usd(model, Usage(
+        input_tokens=sum(MAX_INPUT[k] * n for k, n in calls.items()),
+        output_tokens=sum(MAX_TOKENS[k] * n for k, n in calls.items()),
+    ))
 
 
 class _Scope(BaseModel):
@@ -82,7 +92,7 @@ class ClaudeLLM:
         self.effort = effort
         self.client = client or anthropic.Anthropic()
 
-    def _call(self, system: list[dict], user: str, schema: type[BaseModel], max_tokens: int = 4000):
+    def _call(self, system: list[dict], user: str, schema: type[BaseModel], max_tokens: int):
         resp = self.client.messages.parse(
             model=self.model,
             max_tokens=max_tokens,
@@ -108,7 +118,7 @@ class ClaudeLLM:
             [{"type": "text", "text": prompts.CLASSIFY}],
             f"<pergunta>{question}</pergunta>",
             _Scope,
-            max_tokens=1000,
+            max_tokens=MAX_TOKENS["classify"],
         )
         return out.in_scope, out.reason, usage
 
@@ -121,7 +131,7 @@ class ClaudeLLM:
         user = f"<pergunta>{question}</pergunta>"
         for i, (sql, err) in enumerate(previous, 1):
             user += f"\n\n<tentativa n={i}>\n<sql>{sql}</sql>\n<erro>{err}</erro>\n</tentativa>"
-        out, usage = self._call(system, user, _Sql)
+        out, usage = self._call(system, user, _Sql, max_tokens=MAX_TOKENS["generate"])
         return out.sql, usage
 
     def answer(self, question: str, sql: str, result: QueryResult) -> tuple[str, Usage]:
@@ -132,5 +142,5 @@ class ClaudeLLM:
             f"<linhas total_mostradas={len(result.rows)} cortado={str(result.truncated).lower()}>"
             f"{json.dumps(rows, ensure_ascii=False)}</linhas>"
         )
-        out, usage = self._call([{"type": "text", "text": prompts.ANSWER}], user, _Answer, max_tokens=2000)
+        out, usage = self._call([{"type": "text", "text": prompts.ANSWER}], user, _Answer, max_tokens=MAX_TOKENS["answer"])
         return out.text, usage

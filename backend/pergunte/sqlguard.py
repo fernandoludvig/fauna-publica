@@ -33,6 +33,10 @@ class QueryResult:
 def _check(tree: exp.Expression) -> None:
     if not isinstance(tree, (exp.Select, exp.SetOperation)):
         raise SqlRejected(f"only SELECT is allowed, got {type(tree).__name__}")
+    for node in tree.walk():
+        # SUMMARIZE/DESCRIBE take a path or query as a literal, invisible to the table checks below
+        if isinstance(node, (exp.Summarize, exp.Describe, exp.Command, exp.Pragma)):
+            raise SqlRejected(f"{type(node).__name__} is not allowed")
     cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
     for table in tree.find_all(exp.Table):
         if table.args.get("db") or table.args.get("catalog"):
@@ -67,9 +71,23 @@ def validate_sql(sql: str, max_rows: int = 1000) -> str:
     return tree.sql(dialect="duckdb")
 
 
+def connect_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
+    """Second wall behind validate_sql: no files, no network, no extensions, settings locked."""
+    return duckdb.connect(
+        str(db_path),
+        read_only=True,
+        config={
+            "enable_external_access": False,
+            "autoload_known_extensions": False,
+            "autoinstall_known_extensions": False,
+            "lock_configuration": True,
+        },
+    )
+
+
 def run_query(sql: str, db_path: Path, timeout_s: float = 10.0, max_rows: int = 1000) -> QueryResult:
     safe = validate_sql(sql, max_rows=max_rows + 1)  # one extra row tells us whether we truncated
-    con = duckdb.connect(str(db_path), read_only=True)
+    con = connect_read_only(db_path)
     timer = threading.Timer(timeout_s, con.interrupt)
     timer.start()
     try:

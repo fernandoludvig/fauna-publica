@@ -84,3 +84,26 @@ def test_cache_normalizes(tmp_path):
     c.put("Quanto a SAÚDE  pagou?", {"text": "x"})
     assert c.get("quanto a saude pagou?") == {"text": "x"}
     assert c.get("outra pergunta") is None
+
+
+def _reserve_in_process(path, results):
+    from pergunte.guard import Budget
+
+    results.put(Budget(path, cap_usd=0.90).reserve(0.20) is not None)
+
+
+def test_reservations_are_atomic_across_processes(tmp_path):
+    # uvicorn --workers N: the thread lock does not cross processes, the database has to
+    import multiprocessing as mp
+
+    ctx = mp.get_context("spawn")
+    results = ctx.Queue()
+    path = tmp_path / "g.sqlite"
+    Budget(path, cap_usd=0.90)  # create the schema first
+    procs = [ctx.Process(target=_reserve_in_process, args=(path, results)) for _ in range(12)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join()
+    accepted = sum(results.get() for _ in procs)
+    assert accepted <= 4

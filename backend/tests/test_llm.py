@@ -23,7 +23,7 @@ def test_unknown_model_raises():
 
 def test_estimate_is_conservative_and_under_cap():
     est = estimate_question_usd("claude-haiku-5-5")
-    assert 0.001 < est < 0.01
+    assert 0.001 < est < 0.02  # ~75 worst-case reservations fit under the US$ 0.90 cap
     assert set(PRICES) >= {"claude-haiku-5-5", "claude-sonnet-5-5"}
 
 
@@ -83,3 +83,18 @@ def test_refusal_raises():
 
     with pytest.raises(LLMRefused):
         ClaudeLLM(client=_client(None, "refusal")).classify("q")
+
+
+def test_estimate_covers_every_output_token_the_calls_can_produce():
+    from pergunte.llm import MAX_TOKENS
+
+    worst_output = MAX_TOKENS["classify"] + 3 * MAX_TOKENS["generate"] + MAX_TOKENS["answer"]
+    assert estimate_question_usd("claude-haiku-5-5") >= cost_usd("claude-haiku-5-5", Usage(output_tokens=worst_output))
+
+
+def test_calls_use_the_max_tokens_the_estimate_assumes():
+    from pergunte.llm import MAX_TOKENS, ClaudeLLM, _Scope
+
+    client = _client(_Scope(in_scope=True, reason=""))
+    ClaudeLLM(client=client).classify("q")
+    assert client.messages.calls[0]["max_tokens"] == MAX_TOKENS["classify"]
