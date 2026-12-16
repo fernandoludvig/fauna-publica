@@ -42,6 +42,16 @@ no sistema de origem (com acentos; muitos em MAIÚSCULAS).
 - `tratativas` VARCHAR — se há tratativas em andamento ("Sim", "Não" ou vazio).
 - `fase_tratativas` VARCHAR — fase das tratativas, quando informada.
 
+## Tabela `motivos_obra` (por que cada obra parou — uma linha por obra paralisada)
+
+- `id_obra` VARCHAR — mesma chave de `obras.id`.
+- `data_paralisacao` DATE — data da paralisação mais recente.
+- `justificativa` VARCHAR — o texto original dessa paralisação.
+- `motivo_informado` BOOLEAN — `true` quando o texto explica um motivo de verdade; `false` quando é só "Paralisada", nota de sistema, anexo ou não existe.
+- `categoria` VARCHAR — motivo agrupado: `empresa_contratada` (abandono, rescisão, falência, desistência da contratada), `recursos` (falta de recurso ou de repasse), `tecnico_projeto` (problema técnico ou de projeto), `contrato_prazo` (contrato ou convênio vencido, prazo, trâmites), `licitacao` (licitação deserta, fracassada, nova licitação), `clima` (chuvas, enchentes), `juridico_controle` (decisão judicial, parecer jurídico, órgão de controle), `terreno_licenca` (terreno, desapropriação, licença), `outro`, ou `nao_informado` quando `motivo_informado = false`.
+
+Para "por que as obras pararam" ou "principais motivos", agrupe por `categoria` usando **esta** tabela (não `paralisacoes.justificativa`, que é texto livre e na maioria das obras diz só "Paralisada"). **Regra de cobertura obrigatória:** devolva também quantas obras do recorte têm `motivo_informado = true` e quantas existem no total, e a resposta deve dizer "motivo informado para X de Y obras". Não trate `nao_informado` como motivo no ranking; informe-o à parte. Para citar exemplos de motivo, use `justificativa` das linhas com `motivo_informado = true`.
+
 ## Tabela `execucao_fisica` (registro mais recente por obra)
 
 - `id_obra` VARCHAR — chave para `obras.id` (no máximo uma linha por obra).

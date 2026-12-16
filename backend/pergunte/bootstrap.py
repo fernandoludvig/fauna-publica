@@ -15,6 +15,7 @@ ONCA_TABLES = (
     "obras",
     "obras_municipios",
     "paralisacoes",
+    "motivos_obra",
     "execucao_fisica",
     "empenhos_obra",
     "pagamentos_obra",

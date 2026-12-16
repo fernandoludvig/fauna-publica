@@ -253,3 +253,14 @@ def test_onca_empty_pagamentos_returns_unavailable_without_number(tmp_path):
 
 
 
+
+
+def test_onca_can_read_motivos_and_the_dictionary_explains_coverage():
+    from pergunte.agents import AGENTS
+    from pergunte.bootstrap import ONCA_TABLES
+
+    assert "motivos_obra" in AGENTS["onca"].tables
+    assert "motivos_obra" in ONCA_TABLES
+    text = (Path(__file__).parents[1] / "pergunte" / "schema_onca.md").read_text(encoding="utf-8")
+    for needle in ["motivos_obra", "motivo_informado", "nao_informado", "empresa_contratada", "motivo informado para"]:
+        assert needle in text, needle

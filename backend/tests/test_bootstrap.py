@@ -71,6 +71,11 @@ def test_round_trip_with_onca_tables(db_path, tmp_path):
     con = duckdb.connect(str(db_path))
     load_obras(con, client=_ObrasClient(), state_dir=tmp_path / "state", pause_s=0)
     load_pagamentos_period(con, desde=date(2024, 12, 3), ate=date(2024, 12, 3), client=_CguClient(), pause_s=0)
+    # motivos_obra is derived from paralisacoes by pergunte.motivos (an offline LLM pass), not by the loader
+    con.execute(
+        "CREATE TABLE motivos_obra AS SELECT id AS id_obra, NULL::DATE AS data_paralisacao, NULL::VARCHAR AS justificativa, "
+        "false AS motivo_informado, 'nao_informado' AS categoria FROM obras"
+    )
     con.close()
 
     out_dir = tmp_path / "release"
@@ -125,6 +130,11 @@ def test_build_from_release_falls_back_to_extra_dir_without_deleting_it(db_path,
         pause_s=0,
         situacao="Paralisada",
         endpoints=("projeto-investimento", "historico-situacao-cancelada-paralisada"),
+    )
+    # motivos_obra is derived from paralisacoes by pergunte.motivos (an offline LLM pass), not by the loader
+    con.execute(
+        "CREATE TABLE motivos_obra AS SELECT id AS id_obra, NULL::DATE AS data_paralisacao, NULL::VARCHAR AS justificativa, "
+        "false AS motivo_informado, 'nao_informado' AS categoria FROM obras"
     )
     con.close()
 
