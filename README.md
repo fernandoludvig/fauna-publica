@@ -1,5 +1,7 @@
 # Pergunte ao Orçamento
 
+**Live: https://pergunte-ao-orcamento.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
+
 Ask a question in Portuguese about Brazilian federal spending ("Quais os 5 órgãos que
 mais pagaram em 2024?") and get the number, a chart or a table, together with the path
 that produced it: the SQL that ran, how many attempts it took and what it cost.
