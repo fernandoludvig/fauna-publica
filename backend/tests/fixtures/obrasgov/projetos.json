@@ -1,0 +1,230 @@
+{
+  "data": [
+    {
+      "id_projeto_investimento": "50252.12-50",
+      "projeto_estruturante": null,
+      "desc_nome": "Construção de Ginásio",
+      "nr_cep": null,
+      "desc_endereco": null,
+      "desc_projeto": "Construção de Ginásio Poliesportivo, no Município de Senador Guiomard/AC.",
+      "desc_funcao_social": "Crianças, adolescentes, adultos, pessoas com deficiência, terceira idade, escolas do Município de Senador Guiomard/AC.. O projeto visa sanar problemas como a falta de infraestrutura na área do esporte e do lazer, onde dificilmente solucionaremos os grandes problemas sociais neste mundo globalizado, sem estarmos unidos com a mesma finalidade. Parcerias entre Governo Federal, Governo Estadual e municipais, de encontro ao caminho longo e árduo a ser percorrido em busca de uma vida mais longa. Com vistas a colocar o esporte a serviço desse desenvolvimento harmonioso, e incentivar a promoção da dignidade humana.. Implantar as atividades de lazer com campeonatos, potencializando a prática de esporte no município, para assim envolver, crianças, adolescentes e seus pais promovendo a cultura do esporte. Com a prática constante das atividades buscamos resgatar as crianças, adolescentes e jovens que encontravam-se ociosos nas ruas, ou em casa e assim melhorar a qualidade de vida da sociedade de modo geral.",
+      "desc_meta_global": "Construção de Ginásio Poliesportivo, no Município de Senador Guiomard/AC.",
+      "dt_inicial_prevista": "2024-12-20",
+      "dt_final_prevista": "2028-12-20",
+      "dt_cadastro": "2024-12-19",
+      "ano_cadastro": 2024,
+      "natureza_intervencao": "Obra",
+      "id_natureza_intervencao": 2,
+      "especie_intervencao": "Construção",
+      "id_especie_intervencao": 1,
+      "situacao": "Paralisada",
+      "uf_principal": "AC",
+      "organizacao_resp": "MINISTERIO DA ECONOMIA",
+      "cnpj_organizacao_resp": null,
+      "populacao_beneficiada": 25000,
+      "desc_populacao_beneficiada": null,
+      "qtd_empregos_gerados": null,
+      "ind_bim": 0,
+      "dt_inicial_efetiva": "2025-01-10",
+      "dt_final_efetiva": null,
+      "obs_pertinentes_intervencao": null,
+      "sistema_resp": "Transferegov.br",
+      "possui_estudo_viabilidade": "NÃO",
+      "repassadores": [
+        {
+          "organizacao_repassador": "MINISTERIO DO ESPORTE",
+          "cnpj_repassador": null
+        }
+      ],
+      "tomadores": [],
+      "executores": [
+        {
+          "organizacao_executor": "MUNICIPIO DE SENADOR GUIOMARD",
+          "cnpj_executor": "04077251000125"
+        }
+      ],
+      "investimentos_previstos": [
+        {
+          "vl_investimento_previsto": 3386496.36,
+          "desc_nome_fonte_recurso": "Federal"
+        },
+        {
+          "vl_investimento_previsto": 100000.5,
+          "desc_nome_fonte_recurso": "Estadual"
+        }
+      ],
+      "ppas": [],
+      "eixos_tipos": [
+        {
+          "eixo": "Social",
+          "id_eixo": 4,
+          "tipo": "Esporte",
+          "id_tipo": 38,
+          "subtipo": "Centro Olímpico e Para-Olímpico",
+          "id_subtipo": 24
+        }
+      ],
+      "fotos": [],
+      "pins": [
+        {
+          "pin": "POINT (-67.73871 -10.15359)",
+          "latitude": "-10.15359",
+          "longitude": "-67.73871"
+        }
+      ],
+      "areas_restricao": [
+        {
+          "area_restricao": "Faixa de Fronteira do Brasil"
+        }
+      ]
+    },
+    {
+      "id_projeto_investimento": "85472.26-00",
+      "projeto_estruturante": "NÃO",
+      "desc_nome": "ZONA URBANA-SANTA ROSA - Floresta - PE",
+      "nr_cep": null,
+      "desc_endereco": null,
+      "desc_projeto": "ZONA URBANA-SANTA ROSA - Floresta - PE Tipo de Obra",
+      "desc_funcao_social": "ZONA URBANA-SANTA ROSA - Floresta - PE",
+      "desc_meta_global": "Escola 6 Salas",
+      "dt_inicial_prevista": "2019-02-11",
+      "dt_final_prevista": "2023-02-11",
+      "dt_cadastro": "2025-07-27",
+      "ano_cadastro": 2025,
+      "natureza_intervencao": "Obra",
+      "id_natureza_intervencao": 2,
+      "especie_intervencao": "Reforma",
+      "id_especie_intervencao": 3,
+      "situacao": "Paralisada",
+      "uf_principal": "PE",
+      "organizacao_resp": "FUNDO NACIONAL DE DESENVOLVIMENTO DA EDUCAÇÃO",
+      "cnpj_organizacao_resp": "00378257000262",
+      "populacao_beneficiada": null,
+      "desc_populacao_beneficiada": "Descrição população beneficiada",
+      "qtd_empregos_gerados": null,
+      "ind_bim": 0,
+      "dt_inicial_efetiva": null,
+      "dt_final_efetiva": null,
+      "obs_pertinentes_intervencao": "Informações Obras Fundo Nacional de Desenvolvimento da Educação",
+      "sistema_resp": "SIMEC-FNDE",
+      "possui_estudo_viabilidade": "SIM",
+      "repassadores": [],
+      "tomadores": [],
+      "executores": [
+        {
+          "organizacao_executor": "FUNDO NACIONAL DE DESENVOLVIMENTO DA EDUCAÇÃO",
+          "cnpj_executor": "00378257000262"
+        }
+      ],
+      "investimentos_previstos": [
+        {
+          "vl_investimento_previsto": 0.01,
+          "desc_nome_fonte_recurso": "Federal"
+        }
+      ],
+      "ppas": [],
+      "eixos_tipos": [
+        {
+          "eixo": "Econômico",
+          "id_eixo": 3,
+          "tipo": "Infraestrutura Hídrica, Portos, Hidrovia",
+          "id_tipo": 22,
+          "subtipo": "Dragagem, Derrocamento e Associações",
+          "id_subtipo": 36
+        }
+      ],
+      "fotos": [],
+      "pins": [
+        {
+          "pin": "POINT (-38.57944444399993 -8.596944443999973)",
+          "latitude": "-8.596944443999973",
+          "longitude": "-38.57944444399993"
+        }
+      ],
+      "areas_restricao": [
+        {
+          "area_restricao": "Unidade de Conservação"
+        },
+        {
+          "area_restricao": "Terra Indígena"
+        }
+      ]
+    },
+    {
+      "id_projeto_investimento": "72193.29-33",
+      "projeto_estruturante": "NÃO",
+      "desc_nome": "703506/10 - Col. Est. Reitor Miguel Calmon - Simões Filho/BA",
+      "nr_cep": null,
+      "desc_endereco": null,
+      "desc_projeto": "703506/10 - Col. Est. Reitor Miguel Calmon - Simões Filho/BA Tipo de Obra",
+      "desc_funcao_social": "703506/10 - Col. Est. Reitor Miguel Calmon - Simões Filho/BA",
+      "desc_meta_global": "Ampliação",
+      "dt_inicial_prevista": "2019-11-22",
+      "dt_final_prevista": "2022-02-09",
+      "dt_cadastro": "2025-07-24",
+      "ano_cadastro": 2025,
+      "natureza_intervencao": "Obra",
+      "id_natureza_intervencao": 2,
+      "especie_intervencao": "Reforma",
+      "id_especie_intervencao": 3,
+      "situacao": "Paralisada",
+      "uf_principal": "BA",
+      "organizacao_resp": "FUNDO NACIONAL DE DESENVOLVIMENTO DA EDUCAÇÃO",
+      "cnpj_organizacao_resp": "00378257000262",
+      "populacao_beneficiada": null,
+      "desc_populacao_beneficiada": "Descrição população beneficiada",
+      "qtd_empregos_gerados": null,
+      "ind_bim": 0,
+      "dt_inicial_efetiva": null,
+      "dt_final_efetiva": null,
+      "obs_pertinentes_intervencao": "Informações Obras Fundo Nacional de Desenvolvimento da Educação",
+      "sistema_resp": "SIMEC-FNDE",
+      "possui_estudo_viabilidade": "SIM",
+      "repassadores": [],
+      "tomadores": [],
+      "executores": [
+        {
+          "organizacao_executor": "FUNDO NACIONAL DE DESENVOLVIMENTO DA EDUCAÇÃO",
+          "cnpj_executor": "00378257000262"
+        }
+      ],
+      "investimentos_previstos": [
+        {
+          "vl_investimento_previsto": 99974.11,
+          "desc_nome_fonte_recurso": "Federal"
+        }
+      ],
+      "ppas": [],
+      "eixos_tipos": [
+        {
+          "eixo": "Econômico",
+          "id_eixo": 3,
+          "tipo": "Infraestrutura Hídrica, Portos, Hidrovia",
+          "id_tipo": 22,
+          "subtipo": "Dragagem, Derrocamento e Associações",
+          "id_subtipo": 36
+        }
+      ],
+      "fotos": [],
+      "pins": [
+        {
+          "pin": "POINT (-38.419484111999964 -12.853478209999935)",
+          "latitude": "-12.853478209999935",
+          "longitude": "-38.419484111999964"
+        }
+      ],
+      "areas_restricao": [
+        {
+          "area_restricao": "Unidade de Conservação"
+        },
+        {
+          "area_restricao": "Território Quilombola Federal"
+        }
+      ]
+    }
+  ],
+  "total_pages": 1,
+  "total_items": 3,
+  "page_number": 1,
+  "page_size": 3
+}

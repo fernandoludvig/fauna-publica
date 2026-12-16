@@ -1,0 +1,144 @@
+import json
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from pergunte.obras_load import load_obras
+
+FIXTURES = Path(__file__).parent / "fixtures" / "obrasgov"
+
+
+class FakeResponse:
+    def __init__(self, payload: dict, status_code: int = 200):
+        self._payload = payload
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+class FakeHttpClient:
+    def __init__(self, pages: dict[str, list[dict]], fail_once: tuple[str, int] | None = None):
+        self.pages = pages
+        self.fail_once = fail_once
+        self.failed = False
+        self.calls: list[tuple[str, int | None]] = []
+
+    def get(self, url: str, params: dict | None = None):
+        endpoint = url.rstrip("/").split("/")[-1]
+        page = (params or {}).get("pagina")
+        self.calls.append((endpoint, page))
+        if self.fail_once == (endpoint, page) and not self.failed:
+            self.failed = True
+            raise RuntimeError("transient network drop")
+        if endpoint == "data-atualizacao":
+            return FakeResponse(self.pages[endpoint][0])
+        idx = (page or 1) - 1
+        return FakeResponse(self.pages[endpoint][idx])
+
+
+def _fixture_pages() -> dict[str, list[dict]]:
+    return {
+        "data-atualizacao": [json.loads((FIXTURES / "data_atualizacao.json").read_text(encoding="utf-8"))],
+        "projeto-investimento": [json.loads((FIXTURES / "projetos.json").read_text(encoding="utf-8"))],
+        "geometria": [json.loads((FIXTURES / "geometria.json").read_text(encoding="utf-8"))],
+        "historico-situacao-cancelada-paralisada": [json.loads((FIXTURES / "paralisacoes.json").read_text(encoding="utf-8"))],
+        "execucao-fisica": [json.loads((FIXTURES / "execucao_fisica.json").read_text(encoding="utf-8"))],
+        "empenho": [json.loads((FIXTURES / "empenho.json").read_text(encoding="utf-8"))],
+    }
+
+
+def test_load_obras_flattens_and_casts_types(tmp_path):
+    db = tmp_path / "obras.duckdb"
+    con = duckdb.connect(str(db))
+    load_obras(con, client=FakeHttpClient(_fixture_pages()), state_dir=tmp_path / "state", pause_s=0)
+
+    assert con.execute("SELECT count(*) FROM obras").fetchone()[0] == 3
+    row = con.execute(
+        "SELECT nome, situacao, uf, orgao, eixo, tipo, subtipo, dt_inicio_prevista, dt_inicio_efetiva, "
+        "valor_previsto, populacao_beneficiada, latitude, longitude, sistema_origem "
+        "FROM obras WHERE id = '50252.12-50'"
+    ).fetchone()
+    assert row[0] == "Construção de Ginásio"
+    assert row[1] == "Paralisada"
+    assert row[2] == "AC"
+    assert row[3] == "MINISTERIO DA ECONOMIA"
+    assert (row[4], row[5], row[6]) == ("Social", "Esporte", "Centro Olímpico e Para-Olímpico")
+    assert row[7] == date(2024, 12, 20)
+    assert row[8] == date(2025, 1, 10)
+    assert row[9] == Decimal("3486496.86")  # sum of both investimentos_previstos
+    assert row[10] == 25000
+    assert row[11] == pytest.approx(-10.15359)
+    assert row[12] == pytest.approx(-67.73871)
+    assert row[13] == "Transferegov.br"
+
+    # municipios: one obra can have multiple rows
+    assert con.execute("SELECT count(*) FROM obras_municipios WHERE id_obra = '85472.26-00'").fetchone()[0] == 2
+
+    # paralisacoes
+    assert con.execute("SELECT count(*) FROM paralisacoes").fetchone()[0] == 3
+    p_row = con.execute("SELECT data, situacao, justificativa FROM paralisacoes WHERE id_obra = '50252.12-50'").fetchone()
+    assert p_row[0] == date(2026, 12, 1)
+    assert p_row[1] == "Paralisada"
+    assert "prazo" in p_row[2].lower()
+
+    # execucao_fisica keeps ONLY the most recent dt_atualizacao per id_obra
+    assert con.execute("SELECT count(*) FROM execucao_fisica WHERE id_obra = '50252.12-50'").fetchone()[0] == 1
+    ef = con.execute("SELECT percentual, dt_atualizacao FROM execucao_fisica WHERE id_obra = '50252.12-50'").fetchone()
+    assert ef == (45.5, date(2026, 12, 14))
+
+    # empenhos_obra normalizes ug to 6-char string and parses date
+    e_row = con.execute(
+        "SELECT ug, numero, natureza, valor_empenhado, data_emissao FROM empenhos_obra WHERE id_obra = '50252.12-50'"
+    ).fetchone()
+    assert e_row == ("110594", "2022NE000490", "444251", Decimal("500000.00"), date(2024, 12, 3))
+
+    # obras_carga records API update date and download timestamp
+    carga = con.execute("SELECT atualizado_em, baixado_em FROM obras_carga").fetchone()
+    assert carga[0] == date(2026, 12, 16)
+    assert carga[1] is not None
+    con.close()
+
+
+def test_load_obras_is_idempotent(tmp_path):
+    db = tmp_path / "obras.duckdb"
+    con = duckdb.connect(str(db))
+    load_obras(con, client=FakeHttpClient(_fixture_pages()), state_dir=tmp_path / "s1", pause_s=0)
+    load_obras(con, client=FakeHttpClient(_fixture_pages()), state_dir=tmp_path / "s2", pause_s=0)
+    assert con.execute("SELECT count(*) FROM obras").fetchone()[0] == 3
+    assert con.execute("SELECT count(*) FROM obras_municipios").fetchone()[0] == 3
+    assert con.execute("SELECT count(*) FROM paralisacoes").fetchone()[0] == 3
+    assert con.execute("SELECT count(*) FROM empenhos_obra").fetchone()[0] == 3
+    assert con.execute("SELECT count(*) FROM obras_carga").fetchone()[0] == 1
+    con.close()
+
+
+def test_load_obras_resumes_after_interruption(tmp_path):
+    pages = _fixture_pages()
+    all_proj = pages["projeto-investimento"][0]["data"]
+    pages["projeto-investimento"] = [
+        {"data": all_proj[:2], "total_pages": 2, "total_items": 3, "page_number": 1, "page_size": 2},
+        {"data": all_proj[2:], "total_pages": 2, "total_items": 3, "page_number": 2, "page_size": 2},
+    ]
+    state_dir = tmp_path / "resume_state"
+    db = tmp_path / "obras.duckdb"
+    con = duckdb.connect(str(db))
+
+    client1 = FakeHttpClient(pages, fail_once=("projeto-investimento", 2))
+    with pytest.raises(RuntimeError, match="transient network drop"):
+        load_obras(con, client=client1, state_dir=state_dir, pause_s=0)
+
+    # Second run resumes from page 2 without re-fetching page 1
+    client2 = FakeHttpClient(pages)
+    load_obras(con, client=client2, state_dir=state_dir, pause_s=0)
+    proj_pages_fetched_in_run2 = [p for ep, p in client2.calls if ep == "projeto-investimento"]
+    assert proj_pages_fetched_in_run2 == [2]
+    assert con.execute("SELECT count(*) FROM obras").fetchone()[0] == 3
+    con.close()

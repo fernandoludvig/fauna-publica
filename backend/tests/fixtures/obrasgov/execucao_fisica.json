@@ -1,0 +1,64 @@
+{
+  "data": [
+    {
+      "id_projeto_investimento": "50252.12-50",
+      "id_execucao_fisica": 130443,
+      "percentual_execucao_fisica": 45.5,
+      "dt_inicial_execucao": null,
+      "dt_final_execucao": null,
+      "tipo_instrumento": "Convênio",
+      "tipo_forma_execucao": "Repasse",
+      "dt_criacao_instrumento": "2025-06-08T06:14:31.860999",
+      "dt_cadastro_execucao": "2025-06-08T06:14:31.809999",
+      "dt_atualizacao_execucao": "2026-12-14",
+      "indicativos": [],
+      "motivos": []
+    },
+    {
+      "id_projeto_investimento": "85472.26-00",
+      "id_execucao_fisica": 191829,
+      "percentual_execucao_fisica": 30.0,
+      "dt_inicial_execucao": "2018-12-03T00:00:00",
+      "dt_final_execucao": "2018-12-31T00:00:00",
+      "tipo_instrumento": null,
+      "tipo_forma_execucao": null,
+      "dt_criacao_instrumento": null,
+      "dt_cadastro_execucao": "2026-09-17T14:51:29.835999",
+      "dt_atualizacao_execucao": "2026-09-17",
+      "indicativos": [],
+      "motivos": []
+    },
+    {
+      "id_projeto_investimento": "31063.21-38",
+      "id_execucao_fisica": 126079,
+      "percentual_execucao_fisica": 100.0,
+      "dt_inicial_execucao": null,
+      "dt_final_execucao": null,
+      "tipo_instrumento": "Convênio",
+      "tipo_forma_execucao": "Repasse",
+      "dt_criacao_instrumento": "2025-06-07T06:44:08.096999",
+      "dt_cadastro_execucao": "2025-06-07T06:44:08.044999",
+      "dt_atualizacao_execucao": "2026-12-14",
+      "indicativos": [],
+      "motivos": []
+    },
+    {
+      "id_projeto_investimento": "50252.12-50",
+      "id_execucao_fisica": 999999,
+      "percentual_execucao_fisica": 20.0,
+      "dt_inicial_execucao": null,
+      "dt_final_execucao": null,
+      "tipo_instrumento": "Convênio",
+      "tipo_forma_execucao": "Repasse",
+      "dt_criacao_instrumento": "2025-06-08T06:14:31.860999",
+      "dt_cadastro_execucao": "2025-06-08T06:14:31.809999",
+      "dt_atualizacao_execucao": "2025-06-01",
+      "indicativos": [],
+      "motivos": []
+    }
+  ],
+  "total_pages": 1,
+  "total_items": 4,
+  "page_number": 1,
+  "page_size": 3
+}

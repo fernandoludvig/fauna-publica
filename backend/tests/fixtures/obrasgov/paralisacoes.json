@@ -1,0 +1,35 @@
+{
+  "data": [
+    {
+      "id_historico_situacao_investimento": 3224752,
+      "descricao_historico_situacao_investimento": "Paralisada",
+      "data_historico_situacao_investimento": "2026-12-01",
+      "justificativa_cancelada_paralisada": "Perda de prazo / prorrogação de vigência.",
+      "possui_tratativas_situacao_investimento": "",
+      "fase_tratativas_situacao_investimento": "",
+      "id_projeto_investimento": "50252.12-50"
+    },
+    {
+      "id_historico_situacao_investimento": 3244936,
+      "descricao_historico_situacao_investimento": "Paralisada",
+      "data_historico_situacao_investimento": "2026-10-06",
+      "justificativa_cancelada_paralisada": "A paralisação decorre de dificuldades técnicas, operacionais e financeiras enfrentadas pela empresa contratada.Conforme informado pela contratada, há dificuldade para manter o fluxo financeiro necessário ao custeio prévio da equipe, da mão de obra, dos materiais, dos equipamentos e das demais despesas indispensáveis ao avanço da obra. Como os serviços executados precisam alcançar condições de medição, análise técnica e posterior liberação dos recursos correspondentes, essa limitação comprometeu a continuidade dos trabalhos ainda em sua fase inicial.Além das dificuldades relativas à execução contratual, o Município foi atingido, entre os dias 11 e 13 de setembro de 2026, por chuvas intensas, enxurradas, inundações e elevação do nível do Rio Ribeira de Iguape.Diante do exposto, o Município comunica a paralisação temporária da construção das 20 unidades habitacionais pelos motivos técnicos, operacionais e financeiros apresentados.",
+      "possui_tratativas_situacao_investimento": "Não",
+      "fase_tratativas_situacao_investimento": null,
+      "id_projeto_investimento": "85472.26-00"
+    },
+    {
+      "id_historico_situacao_investimento": 1631995,
+      "descricao_historico_situacao_investimento": "Paralisada",
+      "data_historico_situacao_investimento": "2024-11-21",
+      "justificativa_cancelada_paralisada": "Solicitado pela empresa e autorizado pela Secretaria de Obras do Município.",
+      "possui_tratativas_situacao_investimento": "Não",
+      "fase_tratativas_situacao_investimento": null,
+      "id_projeto_investimento": "10387.11-98"
+    }
+  ],
+  "total_pages": 1,
+  "total_items": 3,
+  "page_number": 1,
+  "page_size": 3
+}
