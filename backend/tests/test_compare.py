@@ -45,3 +45,9 @@ def test_extra_column_is_allowed():
 def test_wrong_value_fails():
     got = qr(["o", "t"], [("Saúde", 99), ("Educação", 7.25)])
     assert not compare(EXPECTED, got, ordered=False)
+
+
+def test_year_as_text_matches_year_as_number():
+    expected = qr(["ano", "v"], [(2023, Decimal("1")), (2024, Decimal("2"))])
+    got = qr(["ano", "v"], [("2023", 1.0), ("2024", 2.0)])
+    assert compare(expected, got, ordered=True)

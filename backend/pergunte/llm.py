@@ -25,7 +25,7 @@ class LLM(Protocol):
 
     def generate_sql(self, question: str, schema: str, previous: list[tuple[str, str]]) -> tuple[str, Usage]: ...
 
-    def answer(self, question: str, sql: str, result: QueryResult) -> tuple[str, Usage]: ...
+    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, Usage]: ...
 
 
 # US$ per million tokens (input, output), prompts up to 100K tokens.
@@ -134,10 +134,10 @@ class ClaudeLLM:
         out, usage = self._call(system, user, _Sql, max_tokens=MAX_TOKENS["generate"])
         return out.sql, usage
 
-    def answer(self, question: str, sql: str, result: QueryResult) -> tuple[str, Usage]:
+    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, Usage]:
         rows = [[str(v) for v in r] for r in result.rows[:50]]
         user = (
-            f"<pergunta>{question}</pergunta>\n<sql>{sql}</sql>\n"
+            f"<contexto>{context}</contexto>\n<pergunta>{question}</pergunta>\n<sql>{sql}</sql>\n"
             f"<colunas>{json.dumps(result.columns, ensure_ascii=False)}</colunas>\n"
             f"<linhas total_mostradas={len(result.rows)} cortado={str(result.truncated).lower()}>"
             f"{json.dumps(rows, ensure_ascii=False)}</linhas>"

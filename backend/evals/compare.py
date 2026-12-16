@@ -5,6 +5,7 @@ agent's result, by values); extra columns in the agent's result are allowed; row
 only when the question asks for an order.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 from itertools import permutations
@@ -23,6 +24,8 @@ def _norm(v, decimals: int):
         s = v.strip()
         if len(s) == 10 and s[4] == "-" and s[7] == "-":  # "2024-11-01" == "2024-11"
             return s[:7]
+        if re.fullmatch(r"-?\d+(\.\d+)?", s):  # a year or amount cast to text by the agent
+            return round(float(s), decimals) + 0.0
         return s
     return v
 

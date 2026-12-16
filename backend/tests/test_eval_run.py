@@ -25,3 +25,8 @@ def test_alternative_reference_is_accepted(db_path):
             "also_accept_sql": ["SELECT count(*) - 1 FROM despesas"], "ordered": False}
     assert score_case(case, res("ok", ["n"], [[5]]), db_path)
     assert not score_case(case, res("ok", ["n"], [[4]]), db_path)
+
+
+def test_measure_only_case_never_fails_the_score(db_path):
+    case = {"id": "S01", "question": "?", "expect": "measure_only"}
+    assert score_case(case, res("failed"), db_path)

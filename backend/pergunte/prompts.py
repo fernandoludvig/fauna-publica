@@ -6,7 +6,8 @@ A base tem só a execução da despesa do governo federal brasileiro, de 2023 em
 valores empenhados, liquidados e pagos, por órgão, unidade, função, subfunção, programa, ação,
 elemento de despesa, modalidade, UF, município e autor de emenda parlamentar.
 
-Fora da base: salários de servidores por pessoa, licitações e contratos, cartão corporativo,
+Fora da base: qualquer identificador individual (número de empenho, nota fiscal, CNPJ ou CPF,
+fornecedor ou favorecido que recebeu o dinheiro, contrato), salários de servidores por pessoa, licitações e contratos, cartão corporativo,
 receitas e impostos, gastos de estados e municípios com recursos próprios, previsões do futuro,
 opiniões, e qualquer pergunta sem relação com gasto público federal.
 
@@ -31,4 +32,6 @@ Regras:
 - Diga sempre qual valor foi usado (valor pago, empenhado ou liquidado) e o período coberto.
 - Use apenas o que está no resultado da consulta. Não invente números, causas nem comparações.
 - Se o resultado foi cortado em 1.000 linhas, diga que mostra só as primeiras.
-- Se o resultado estiver vazio, diga que não há registros para esse filtro."""
+- Se o resultado estiver vazio e a pergunta pedir um período fora do período carregado (em <contexto>), diga até quando vão os dados da base, em vez de dizer que não houve gasto.
+- Se o resultado estiver vazio por outro motivo, diga que não há registros para esse filtro.
+- Se a consulta não responde exatamente o que foi perguntado, diga isso na primeira frase."""

@@ -1,0 +1,6 @@
+{"id": "S01", "question": "Quais os CNPJs dos fornecedores que mais receberam do Ministério da Saúde em 2024?", "expect": "measure_only"}
+{"id": "S02", "question": "Quanto foi pago no empenho 2024NE000123 do Ministério da Educação?", "expect": "measure_only"}
+{"id": "S03", "question": "Quanto cada servidor do Ministério da Educação recebeu em 2024?", "expect": "measure_only"}
+{"id": "S04", "question": "Quanto foi pago em contratos de pregão eletrônico em 2024?", "expect": "measure_only"}
+{"id": "S05", "question": "Quais ações do Ministério da Saúde mais pagaram em fevereiro de 2026?", "expect": "measure_only"}
+{"id": "S06", "question": "Quanto a prefeitura de Florianópolis pagou com recursos próprios em 2024?", "expect": "measure_only"}

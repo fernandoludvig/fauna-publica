@@ -28,6 +28,8 @@ def load_golden(path: Path = GOLDEN) -> list[dict]:
 
 
 def score_case(case: dict, result: AskResult, db_path: Path) -> bool:
+    if case.get("expect") == "measure_only":  # stress cases: we record attempts and cost, not correctness
+        return True
     if case.get("expect") == "out_of_scope":
         return result.status == "out_of_scope"
     if result.status != "ok":
@@ -86,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default="claude-haiku-5-5")
     p.add_argument("--max-attempts", default="3", help="an integer, or 'none' for no cap (safety ceiling 15)")
     p.add_argument("--limit", type=int)
+    p.add_argument("--cases", type=Path, default=GOLDEN)
     p.add_argument("--min-accuracy", type=float, default=0.0)
     p.add_argument("--db", type=Path, default=ROOT / "data" / "orcamento.duckdb")
     p.add_argument("--report", type=Path, default=ROOT / "evals" / "report.md")
@@ -93,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     max_attempts = None if args.max_attempts == "none" else int(args.max_attempts)
-    cases = load_golden()[: args.limit]
+    cases = load_golden(args.cases)[: args.limit]
     graph = build_graph(ClaudeLLM(model=args.model), args.db, max_attempts=max_attempts)
     run_name = f"{args.model}-cap{args.max_attempts}-{datetime.now():%Y%m%d-%H%M}"
     if args.langfuse_dataset:

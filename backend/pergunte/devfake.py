@@ -21,5 +21,5 @@ class DevFakeLLM:
             sql = "SELECT sum(valor_pago) AS total_pago FROM despesas WHERE year(mes) = 2024"
         return sql, Usage(cost_usd=0.0006)
 
-    def answer(self, question, sql, result: QueryResult):
+    def answer(self, question, sql, result: QueryResult, context=""):
         return f"Resposta de demonstração (modelo falso): {len(result.rows)} linha(s), valor pago.", Usage(cost_usd=0.0003)

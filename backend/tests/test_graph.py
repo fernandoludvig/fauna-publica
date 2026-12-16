@@ -78,3 +78,10 @@ def test_no_cap_still_has_safety_ceiling(db_path):
     llm = FakeLLM(sqls=["SELECT x FROM despesas"] * 20)
     r = run(llm, db_path, max_attempts=None)
     assert r.status == "failed" and r.attempts == 15
+
+
+def test_loaded_period_reaches_generator_and_answer(db_path):
+    llm = FakeLLM(sqls=[GOOD])
+    run(llm, db_path)
+    assert "Período carregado na base: 2024-11 a 2024-11" in llm.schemas[0]
+    assert "2024-11 a 2024-11" in llm.answer_contexts[0]

@@ -59,15 +59,28 @@ def _json_value(v):
     return v
 
 
+def _loaded_period(db_path: Path) -> str:
+    from pergunte.sqlguard import connect_read_only
+
+    con = connect_read_only(db_path)
+    try:
+        inicio, fim = con.execute("SELECT min(mes), max(mes) FROM despesas").fetchone()
+    finally:
+        con.close()
+    return f"{inicio:%Y-%m} a {fim:%Y-%m}"
+
+
 def build_graph(llm: LLM, db_path: Path, max_attempts: int | None = 3):
     limit = max_attempts if max_attempts is not None else SAFETY_CEILING
+    period = _loaded_period(db_path)
+    schema = f"{schema_prompt()}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo."
 
     def classify(s: State) -> State:
         ok, _, usage = llm.classify(s["question"])
         return {"in_scope": ok, "cost": s.get("cost", 0.0) + usage.cost_usd}
 
     def generate(s: State) -> State:
-        sql, usage = llm.generate_sql(s["question"], schema_prompt(), s.get("previous", []))
+        sql, usage = llm.generate_sql(s["question"], schema, s.get("previous", []))
         return {"sql": sql, "attempts": s.get("attempts", 0) + 1, "cost": s["cost"] + usage.cost_usd}
 
     def execute(s: State) -> State:
@@ -86,7 +99,7 @@ def build_graph(llm: LLM, db_path: Path, max_attempts: int | None = 3):
         return {"result": result}
 
     def respond(s: State) -> State:
-        text, usage = llm.answer(s["question"], s["sql"], s["result"])
+        text, usage = llm.answer(s["question"], s["sql"], s["result"], context=f"Período carregado na base: {period}.")
         return {"text": text, "status": "ok", "cost": s["cost"] + usage.cost_usd}
 
     def give_up(s: State) -> State:

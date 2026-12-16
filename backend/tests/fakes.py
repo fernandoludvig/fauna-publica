@@ -9,14 +9,18 @@ class FakeLLM:
         self.cost = cost
         self.generate_calls: list[list[tuple[str, str]]] = []
         self.answer_calls: list[tuple[str, str, object]] = []
+        self.schemas: list[str] = []
+        self.answer_contexts: list[str] = []
 
     def classify(self, question):
         return self.in_scope, "" if self.in_scope else "fora da base", Usage(cost_usd=self.cost)
 
     def generate_sql(self, question, schema, previous):
         self.generate_calls.append(list(previous))
+        self.schemas.append(schema)
         return self.sqls[len(self.generate_calls) - 1], Usage(cost_usd=self.cost)
 
-    def answer(self, question, sql, result):
+    def answer(self, question, sql, result, context=""):
         self.answer_calls.append((question, sql, result))
+        self.answer_contexts.append(context)
         return self.answer_text, Usage(cost_usd=self.cost)
