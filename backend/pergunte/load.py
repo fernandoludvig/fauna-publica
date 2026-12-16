@@ -1,0 +1,194 @@
+"""Download the monthly federal spending files and load them into DuckDB.
+
+Source: Portal da Transparência (CGU), "Despesas — execução", one ZIP per month.
+Only the download server is used; the portal pages sit behind a bot check.
+"""
+
+import argparse
+import csv
+import io
+import zipfile
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import httpx
+
+URL = "https://dadosabertos-download.cgu.gov.br/PortalDaTransparencia/saida/despesas-execucao/{ano_mes}_Despesas.zip"
+
+COLUMNS: list[tuple[str, str]] = [
+    ("Ano e mês do lançamento", "mes"),
+    ("Código Órgão Superior", "cod_orgao_superior"),
+    ("Nome Órgão Superior", "orgao_superior"),
+    ("Código Órgão Subordinado", "cod_orgao_subordinado"),
+    ("Nome Órgão Subordinado", "orgao_subordinado"),
+    ("Código Unidade Gestora", "cod_unidade_gestora"),
+    ("Nome Unidade Gestora", "unidade_gestora"),
+    ("Código Gestão", "cod_gestao"),
+    ("Nome Gestão", "gestao"),
+    ("Código Unidade Orçamentária", "cod_unidade_orcamentaria"),
+    ("Nome Unidade Orçamentária", "unidade_orcamentaria"),
+    ("Código Função", "cod_funcao"),
+    ("Nome Função", "funcao"),
+    ("Código Subfução", "cod_subfuncao"),  # sic: the source header has this typo
+    ("Nome Subfunção", "subfuncao"),
+    ("Código Programa Orçamentário", "cod_programa"),
+    ("Nome Programa Orçamentário", "programa"),
+    ("Código Ação", "cod_acao"),
+    ("Nome Ação", "acao"),
+    ("Código Plano Orçamentário", "cod_plano_orcamentario"),
+    ("Plano Orçamentário", "plano_orcamentario"),
+    ("Código Programa Governo", "cod_programa_governo"),
+    ("Nome Programa Governo", "programa_governo"),
+    ("UF", "uf"),
+    ("Município", "municipio"),
+    ("Código Subtítulo", "cod_subtitulo"),
+    ("Nome Subtítulo", "subtitulo"),
+    ("Código Localizador", "cod_localizador"),
+    ("Nome Localizador", "localizador"),
+    ("Sigla Localizador", "sigla_localizador"),
+    ("Descrição Complementar Localizador", "desc_localizador"),
+    ("Código Autor Emenda", "cod_autor_emenda"),
+    ("Nome Autor Emenda", "autor_emenda"),
+    ("Código Categoria Econômica", "cod_categoria_economica"),
+    ("Nome Categoria Econômica", "categoria_economica"),
+    ("Código Grupo de Despesa", "cod_grupo_despesa"),
+    ("Nome Grupo de Despesa", "grupo_despesa"),
+    ("Código Elemento de Despesa", "cod_elemento_despesa"),
+    ("Nome Elemento de Despesa", "elemento_despesa"),
+    ("Código Modalidade da Despesa", "cod_modalidade"),
+    ("Modalidade da Despesa", "modalidade"),
+    ("Valor Empenhado (R$)", "valor_empenhado"),
+    ("Valor Liquidado (R$)", "valor_liquidado"),
+    ("Valor Pago (R$)", "valor_pago"),
+    ("Valor Restos a Pagar Inscritos (R$)", "rp_inscritos"),
+    ("Valor Restos a Pagar Cancelado (R$)", "rp_cancelados"),
+    ("Valor Restos a Pagar Pagos (R$)", "rp_pagos"),
+]
+
+VALUE_COLUMNS = {"valor_empenhado", "valor_liquidado", "valor_pago", "rp_inscritos", "rp_cancelados", "rp_pagos"}
+
+
+def parse_valor(s: str) -> Decimal:
+    s = s.strip()
+    if not s:
+        return Decimal("0")
+    return Decimal(s.replace(".", "").replace(",", "."))
+
+
+def parse_mes(s: str) -> date:
+    ano, mes = s.strip().split("/")
+    return date(int(ano), int(mes), 1)
+
+
+def _ddl() -> str:
+    cols = []
+    for _, name in COLUMNS:
+        if name == "mes":
+            cols.append("mes DATE")
+        elif name in VALUE_COLUMNS:
+            cols.append(f"{name} DECIMAL(18,2)")
+        else:
+            cols.append(f"{name} VARCHAR")
+    return f"CREATE TABLE IF NOT EXISTS despesas ({', '.join(cols)})"
+
+
+def ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute(_ddl())
+    con.execute("CREATE TABLE IF NOT EXISTS carga (mes DATE PRIMARY KEY, baixado_em TIMESTAMP)")
+
+
+def _rows(f: io.TextIOBase) -> tuple[list[str], list[tuple]]:
+    reader = csv.reader(f, delimiter=";")
+    header = next(reader)
+    if header != [orig for orig, _ in COLUMNS]:
+        raise ValueError("unexpected CSV header; the source format changed")
+    rows = []
+    for raw in reader:
+        row = []
+        for (_, name), value in zip(COLUMNS, raw, strict=True):
+            if name == "mes":
+                row.append(parse_mes(value))
+            elif name in VALUE_COLUMNS:
+                row.append(parse_valor(value))
+            else:
+                row.append(value)
+        rows.append(tuple(row))
+    return header, rows
+
+
+def load_csv(con: duckdb.DuckDBPyConnection, path: Path) -> int:
+    """Replace the month(s) in `path` with its rows. Re-running never duplicates."""
+    ensure_tables(con)
+    with Path(path).open(encoding="latin-1", newline="") as f:
+        _, rows = _rows(f)
+    months = sorted({r[0] for r in rows})
+    con.execute("BEGIN")
+    try:
+        for m in months:
+            con.execute("DELETE FROM despesas WHERE mes = ?", [m])
+        placeholders = ", ".join("?" for _ in COLUMNS)
+        con.executemany(f"INSERT INTO despesas VALUES ({placeholders})", rows)
+        now = datetime.now()
+        for m in months:
+            con.execute("INSERT OR REPLACE INTO carga VALUES (?, ?)", [m, now])
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    return len(rows)
+
+
+def download_month(ano_mes: str, dest: Path) -> Path | None:
+    """Download and unzip one month. Returns the CSV path, or None if the month does not exist."""
+    url = URL.format(ano_mes=ano_mes)
+    with httpx.Client(follow_redirects=True, timeout=120, headers={"User-Agent": "pergunte-ao-orcamento/0.1"}) as client:
+        resp = client.get(url)
+    if resp.status_code in (403, 404):
+        return None
+    resp.raise_for_status()
+    dest.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+        names = [n for n in z.namelist() if n.endswith(".csv")]
+        if len(names) != 1:
+            raise ValueError(f"expected one CSV in {ano_mes}, got {names}")
+        # extract by name only; never trust paths inside the archive
+        target = dest / Path(names[0]).name
+        target.write_bytes(z.read(names[0]))
+    return target
+
+
+def _months_from(desde: str):
+    ano, mes = map(int, desde.split("-"))
+    while True:
+        yield f"{ano:04d}{mes:02d}"
+        mes += 1
+        if mes == 13:
+            ano, mes = ano + 1, 1
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Load federal spending into DuckDB")
+    p.add_argument("--db", type=Path, default=Path("data/orcamento.duckdb"))
+    p.add_argument("--desde", default="2023-01")
+    p.add_argument("--tmp", type=Path, default=Path("data/raw"))
+    args = p.parse_args()
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(args.db))
+    today = date.today()
+    for ano_mes in _months_from(args.desde):
+        if (int(ano_mes[:4]), int(ano_mes[4:])) > (today.year, today.month):
+            break
+        csv_path = download_month(ano_mes, args.tmp)
+        if csv_path is None:
+            print(f"{ano_mes}: not published yet, stopping")
+            break
+        n = load_csv(con, csv_path)
+        csv_path.unlink()
+        print(f"{ano_mes}: {n} rows")
+    con.close()
+
+
+if __name__ == "__main__":
+    main()
