@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  AlertCircle, ArrowLeft, ArrowUp, BarChart3, Check, ChevronDown, ChevronUp, Copy,
-  ExternalLink, HelpCircle, Info, Loader2, Moon, Search, Sun, Table as TableIcon, Terminal,
+  AlertCircle, ArrowLeft, ArrowUp, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronUp, Copy,
+  ExternalLink, HelpCircle, Info, Loader2, Moon, Search, Sparkles, Sun, Table as TableIcon, Terminal,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
+import { Onca, preloadOncaAssets } from "./Onca";
 import { Tuca, preloadTucaAssets, type TucaMood } from "./Tuca";
 import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
 
@@ -15,6 +16,9 @@ const API =
 const REPO = "https://github.com/fernandoludvig/pergunte-ao-orcamento";
 const MAX_CHARS = 300;
 const MAX_ATTEMPTS = 3;
+
+type AgentKey = "tuca" | "onca";
+type SelectedAgent = "auto" | AgentKey;
 
 type Answer = {
   status: "ok" | "out_of_scope" | "failed";
@@ -28,6 +32,14 @@ type Answer = {
   cost_usd: number;
   cached: boolean;
   answers_question: boolean;
+  agente?: AgentKey | "fora";
+};
+
+type AgentMeta = {
+  nome: string;
+  periodo: { inicio?: string; fim?: string; atualizado_em?: string };
+  registros: number;
+  exemplos: { categoria: string; pergunta: string }[];
 };
 
 type Meta = {
@@ -35,13 +47,14 @@ type Meta = {
   periodo: { inicio: string; fim: string };
   registros: number;
   exemplos: { categoria: string; pergunta: string }[];
+  agentes?: Partial<Record<AgentKey, AgentMeta>>;
 };
 
 type State =
   | { kind: "idle" }
-  | { kind: "loading"; question: string }
+  | { kind: "loading"; question: string; requested: SelectedAgent }
   | { kind: "answer"; question: string; answer: Answer; id: number }
-  | { kind: "error"; question: string; message: string };
+  | { kind: "error"; question: string; message: string; requested: SelectedAgent };
 
 const ERRORS: Record<string, string> = {
   limite_diario_visitante: "Você chegou ao limite de perguntas de hoje. Volte amanhã.",
@@ -49,22 +62,44 @@ const ERRORS: Record<string, string> = {
   pergunta_invalida: `Escreva uma pergunta de até ${MAX_CHARS} caracteres.`,
 };
 
-const POKE_LINES = [
-  "Lupa pronta! O que vamos investigar hoje?",
+const TUCA_POKE_LINES = [
+  "Lupa pronta! O que vamos investigar no orçamento?",
   "Haha, faz cócegas nas penas!",
-  "Me pergunte sobre saúde, educação ou investimentos.",
+  "Me pergunte sobre saúde, educação ou emendas.",
   "Consulto milhões de registros do Portal da Transparência.",
 ];
 
-const LOADING_STEPS = [
-  "Lendo sua pergunta e ajustando a lupa…",
-  "Gerando a consulta SQL…",
-  "Validando e conferindo os números…",
-  "Organizando a resposta…",
+const ONCA_POKE_LINES = [
+  "Capacete firme! Vamos checar as obras federais?",
+  "Haha, cuidado com as manchinhas!",
+  "Me pergunte sobre obras paradas, motivos e execução física.",
+  "Acompanho os dados do Obrasgov e pagamentos da CGU.",
 ];
+
+const LOADING_STEPS: Record<SelectedAgent, string[]> = {
+  auto: [
+    "Encaminhando sua pergunta para o morador certo…",
+    "Gerando e validando a consulta SQL…",
+    "Conferindo os números na base…",
+    "Organizando a resposta…",
+  ],
+  tuca: [
+    "Lendo sua pergunta e ajustando a lupa…",
+    "Gerando a consulta SQL no orçamento federal…",
+    "Validando e conferindo os números…",
+    "Organizando a resposta…",
+  ],
+  onca: [
+    "Abrindo os registros de obras federais…",
+    "Gerando a consulta SQL no Obrasgov…",
+    "Conferindo situação, paralisações e cobertura…",
+    "Organizando a resposta…",
+  ],
+};
 
 const mes = (v: string) => v.replace("-", "/");
 const milhoes = (n: number) => `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} milhões`;
+const milhares = (n: number) => n.toLocaleString("pt-BR");
 
 function headerMoodFor(state: State): TucaMood {
   if (state.kind === "loading") return "thinking";
@@ -76,19 +111,37 @@ function headerMoodFor(state: State): TucaMood {
   return "idle";
 }
 
+function extractCoverageNote(answer: Answer): string | null {
+  const cols = answer.columns.map((c) => c.toLowerCase());
+  const withPayIdx = cols.findIndex((c) => c.includes("obras_com_pagamento") || c.includes("com_pagamento"));
+  const totalIdx = cols.findIndex((c) => c === "total_obras" || c === "obras_total" || c.includes("obras_do_grupo"));
+  if (withPayIdx >= 0 && totalIdx >= 0 && answer.rows.length > 0) {
+    const withPay = answer.rows.reduce((acc, r) => acc + (typeof r[withPayIdx] === "number" ? Number(r[withPayIdx]) : 0), 0);
+    const total = answer.rows.reduce((acc, r) => acc + (typeof r[totalIdx] === "number" ? Number(r[totalIdx]) : 0), 0);
+    if (total > 0) {
+      return `Cobertura dos pagamentos: encontrados para ${withPay.toLocaleString("pt-BR")} de ${total.toLocaleString("pt-BR")} obras (pagamentos CGU de jan/2023 em diante).`;
+    }
+  }
+  const match = answer.text.match(/[^.]*pagamentos? encontrados? para[^.]*\./i);
+  if (match) return match[0].trim();
+  return null;
+}
+
 export default function Home() {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [selected, setSelected] = useState<SelectedAgent>("auto");
+  const [showExamples, setShowExamples] = useState(false);
 
-  // Interactive hero mascot awareness
   const [inputFocused, setInputFocused] = useState(false);
   const [draftLength, setDraftLength] = useState(0);
-  const [hoveringTuca, setHoveringTuca] = useState(false);
+  const [hoveringMascot, setHoveringMascot] = useState<AgentKey | null>(null);
   const [pokeMessage, setPokeMessage] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`${API}/api/meta`).then((r) => r.json()).then(setMeta).catch(() => setMeta(null));
     preloadTucaAssets();
+    preloadOncaAssets();
   }, []);
 
   useEffect(() => {
@@ -97,61 +150,110 @@ export default function Home() {
     return () => window.clearTimeout(t);
   }, [pokeMessage]);
 
-  async function submit(q: string) {
+  async function submit(q: string, overrideAgent?: SelectedAgent) {
     const question = q.trim();
     if (!question) return;
+    const target = overrideAgent ?? selected;
     setInputFocused(false);
     setPokeMessage(null);
-    setState({ kind: "loading", question });
+    setShowExamples(false);
+    setState({ kind: "loading", question, requested: target });
     window.scrollTo({ top: 0 });
     try {
+      const payload: { question: string; agente?: AgentKey } = { question };
+      if (target !== "auto") payload.agente = target;
       const r = await fetch(`${API}/api/ask`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify(payload),
       });
       const body = await r.json();
       if (!r.ok) {
-        setState({ kind: "error", question, message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo." });
+        setState({ kind: "error", question, message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo.", requested: target });
         return;
       }
       setState({ kind: "answer", question, answer: body, id: Date.now() });
     } catch {
-      setState({ kind: "error", question, message: "Não consegui falar com o servidor. Tente de novo em instantes." });
+      setState({
+        kind: "error",
+        question,
+        message: "Não consegui falar com o servidor. Tente de novo em instantes.",
+        requested: target,
+      });
     }
   }
 
-  const periodo = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
   const loading = state.kind === "loading";
+  const tucaMeta = meta?.agentes?.tuca;
+  const oncaMeta = meta?.agentes?.onca;
+  const periodoTuca = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
 
   const isAttentive = inputFocused || draftLength > 0;
   const heroMood: TucaMood = isAttentive ? "curious" : "idle";
   const heroLookAt = isAttentive ? "down" : "default";
 
-  let speechKey = "default";
-  let speechText = "Oi! Pergunte onde o dinheiro público foi parar.";
+  let speechKey = `${selected}-default`;
+  let speechText =
+    selected === "tuca"
+      ? "Oi! Pergunte onde o dinheiro do orçamento federal foi parar."
+      : selected === "onca"
+        ? "Oi! Pergunte sobre obras públicas federais e obras paradas."
+        : "Pergunte sobre gastos federais (Tuca) ou obras paradas (Onça).";
 
   if (pokeMessage) {
     speechKey = pokeMessage;
     speechText = pokeMessage;
-  } else if (hoveringTuca) {
-    speechKey = "hover";
-    speechText = "Opa! Pode clicar em mim ou mandar sua pergunta.";
+  } else if (hoveringMascot === "tuca") {
+    speechKey = "hover-tuca";
+    speechText = "Tuca na escuta! Pode clicar em mim ou perguntar sobre despesas.";
+  } else if (hoveringMascot === "onca") {
+    speechKey = "hover-onca";
+    speechText = "Onça na área! Posso investigar obras federais e paralisações.";
   } else if (draftLength > 0) {
     speechKey = "typing";
-    speechText = "Aperte Enter que eu busco nos dados.";
+    speechText = "Aperte Enter que a gente busca nos dados.";
   } else if (inputFocused) {
     speechKey = "focus";
-    speechText = "Tô ouvindo — o que você quer investigar?";
+    speechText =
+      selected === "onca"
+        ? "Tô ouvindo — qual obra ou estado você quer investigar?"
+        : "Tô ouvindo — o que você quer investigar?";
   }
 
-  function handleHeroPoke(count: number, mood: TucaMood) {
+  function handlePoke(who: AgentKey, count: number, mood: TucaMood) {
     if (mood === "confused") {
-      setPokeMessage("Ei, calma aí que eu fico tonto! 😅");
+      setPokeMessage(who === "onca" ? "Ei, calma aí que o capacete gira! 😅" : "Ei, calma aí que eu fico tonto! 😅");
       return;
     }
-    setPokeMessage(POKE_LINES[(count - 1) % POKE_LINES.length]);
+    const lines = who === "onca" ? ONCA_POKE_LINES : TUCA_POKE_LINES;
+    setPokeMessage(lines[(count - 1) % lines.length]);
   }
+
+  const examplesForTab =
+    selected === "onca"
+      ? oncaMeta?.exemplos ?? []
+      : selected === "tuca"
+        ? tucaMeta?.exemplos ?? meta?.exemplos ?? []
+        : [
+            ...(tucaMeta?.exemplos?.slice(0, 2) ?? meta?.exemplos?.slice(0, 2) ?? []),
+            ...(oncaMeta?.exemplos?.slice(0, 2) ?? []),
+          ];
+
+  const placeholder =
+    selected === "onca"
+      ? "Ex.: Quantas obras estão paralisadas no Maranhão?"
+      : selected === "tuca"
+        ? "Ex.: Quanto o Ministério da Saúde pagou em 2024?"
+        : "Ex.: Quanto a Saúde pagou em 2024? Ou: obras paradas no MA?";
+
+  const provenanceText =
+    selected === "onca"
+      ? `Obrasgov${oncaMeta?.registros ? ` · ${milhares(oncaMeta.registros)} obras` : ""}${oncaMeta?.periodo?.atualizado_em ? ` · atualizado em ${oncaMeta.periodo.atualizado_em}` : ""}`
+      : selected === "tuca"
+        ? `Portal da Transparência (CGU)${meta ? ` · ${milhoes(meta.registros)} de despesas` : ""} · ${periodoTuca}`
+        : `CGU (${periodoTuca}) · Obrasgov${oncaMeta?.registros ? ` (${milhares(oncaMeta.registros)} obras)` : ""}`;
+
+  const activeHeaderMood = headerMoodFor(state);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -161,10 +263,13 @@ export default function Home() {
             type="button"
             onClick={() => setState({ kind: "idle" })}
             className="flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Ir para a página inicial"
+            aria-label="Ir para a página inicial da Fauna Pública"
           >
-            <Tuca size={34} mood={headerMoodFor(state)} />
-            <span className="text-[15px] font-bold tracking-tight">Tuca</span>
+            <span className="flex items-center -space-x-2">
+              <Tuca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
+              <Onca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
+            </span>
+            <span className="text-[15px] font-bold tracking-tight">Fauna Pública</span>
           </button>
           <div className="flex items-center gap-1">
             <a
@@ -184,16 +289,47 @@ export default function Home() {
 
       <main className={`flex flex-1 flex-col px-4 sm:px-6 ${state.kind === "idle" ? "justify-center py-6 sm:py-10" : "py-6 sm:py-10"}`}>
         {state.kind === "idle" ? (
-          <div className="mx-auto w-full max-w-2xl space-y-7 sm:space-y-8">
+          <div className="mx-auto w-full max-w-2xl space-y-6 sm:space-y-7">
             <section className="flex flex-col items-center text-center">
-              <Tuca
-                size={168}
-                mood={heroMood}
-                lookAt={heroLookAt}
-                onHoverChange={setHoveringTuca}
-                onPoke={handleHeroPoke}
-                className="h-36 w-36 sm:h-44 sm:w-44"
-              />
+              {selected === "auto" ? (
+                <div className="flex items-end justify-center gap-1 sm:gap-3">
+                  <Tuca
+                    size={152}
+                    mood={heroMood}
+                    lookAt={heroLookAt}
+                    onHoverChange={(h) => setHoveringMascot(h ? "tuca" : null)}
+                    onPoke={(c, m) => handlePoke("tuca", c, m)}
+                    className="h-32 w-32 sm:h-40 sm:w-40"
+                  />
+                  <Onca
+                    size={152}
+                    mood={heroMood}
+                    lookAt={heroLookAt}
+                    onHoverChange={(h) => setHoveringMascot(h ? "onca" : null)}
+                    onPoke={(c, m) => handlePoke("onca", c, m)}
+                    className="h-32 w-32 sm:h-40 sm:w-40"
+                  />
+                </div>
+              ) : selected === "tuca" ? (
+                <Tuca
+                  size={168}
+                  mood={heroMood}
+                  lookAt={heroLookAt}
+                  onHoverChange={(h) => setHoveringMascot(h ? "tuca" : null)}
+                  onPoke={(c, m) => handlePoke("tuca", c, m)}
+                  className="h-36 w-36 sm:h-44 sm:w-44"
+                />
+              ) : (
+                <Onca
+                  size={168}
+                  mood={heroMood}
+                  lookAt={heroLookAt}
+                  onHoverChange={(h) => setHoveringMascot(h ? "onca" : null)}
+                  onPoke={(c, m) => handlePoke("onca", c, m)}
+                  className="h-36 w-36 sm:h-44 sm:w-44"
+                />
+              )}
+
               <div className="relative mt-2">
                 <span
                   aria-hidden="true"
@@ -207,28 +343,73 @@ export default function Home() {
                   {speechText}
                 </p>
               </div>
-              <h1 className="mt-5 text-2xl font-bold tracking-tight sm:text-4xl">
-                Pergunte ao Orçamento
+
+              <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-4xl">
+                {selected === "tuca"
+                  ? "Pergunte ao Orçamento"
+                  : selected === "onca"
+                    ? "Investigue Obras Federais"
+                    : "Fauna Pública"}
               </h1>
             </section>
 
             <section className="space-y-3">
+              <div className="flex justify-center">
+                <AgentTabs selected={selected} onChange={(next) => { setSelected(next); setPokeMessage(null); }} />
+              </div>
+
               <QuestionForm
-                onSubmit={submit}
+                onSubmit={(q) => submit(q)}
                 loading={loading}
+                placeholder={placeholder}
                 onFocusChange={setInputFocused}
                 onDraftChange={setDraftLength}
               />
-              <p className="text-center text-xs text-muted-foreground">
-                Portal da Transparência (CGU)
-                {meta ? ` · ${milhoes(meta.registros)} de despesas` : ""}
-                {` · ${periodo}`}
-              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span>{provenanceText}</span>
+                {examplesForTab.length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowExamples((v) => !v)}
+                      aria-expanded={showExamples}
+                      className="inline-flex items-center gap-1 font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                    >
+                      <span>{showExamples ? "Ocultar exemplos" : "Ver exemplos"}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {showExamples && examplesForTab.length > 0 && (
+                <div className="tuca-bubble-in grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+                  {examplesForTab.slice(0, 4).map(({ pergunta }) => (
+                    <button
+                      key={pergunta}
+                      type="button"
+                      onClick={() => submit(pergunta)}
+                      className="group flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/60 px-3.5 py-2.5 text-left text-xs leading-snug text-foreground/90 transition-all hover:border-border hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>{pergunta}</span>
+                      <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         ) : (
           <div className="mx-auto w-full max-w-3xl">
-            <ResultView state={state} onBack={() => setState({ kind: "idle" })} onAsk={submit} loading={loading} />
+            <ResultView
+              state={state}
+              selected={selected}
+              onSelectAgent={setSelected}
+              onBack={() => setState({ kind: "idle" })}
+              onAsk={(q) => submit(q)}
+              loading={loading}
+            />
           </div>
         )}
       </main>
@@ -236,7 +417,7 @@ export default function Home() {
       <footer className="px-4 py-6 sm:px-6">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 border-t border-border/60 pt-5 text-center text-xs text-muted-foreground sm:flex-row sm:text-left">
           <p>
-            Dados abertos da CGU{meta?.baixado_em ? ` (${meta.baixado_em})` : ""} · Projeto independente · Perguntas registradas sem IP
+            Fauna Pública · Dados abertos da CGU{meta?.baixado_em ? ` (${meta.baixado_em})` : ""} e Obrasgov · Projeto independente · Perguntas registradas sem IP
           </p>
           <a href={REPO} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
             <span>GitHub</span>
@@ -245,6 +426,30 @@ export default function Home() {
           </a>
         </div>
       </footer>
+    </div>
+  );
+}
+
+function AgentTabs({ selected, onChange }: { selected: SelectedAgent; onChange: (v: SelectedAgent) => void }) {
+  const base =
+    "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const active = "bg-card text-foreground shadow-xs ring-1 ring-border/80";
+  const idle = "text-muted-foreground hover:text-foreground";
+
+  return (
+    <div role="tablist" aria-label="Escolher agente da Fauna Pública" className="inline-flex items-center gap-1 rounded-full bg-secondary/80 p-1">
+      <button type="button" role="tab" aria-selected={selected === "auto"} onClick={() => onChange("auto")} className={`${base} ${selected === "auto" ? active : idle}`}>
+        <Sparkles className="size-3" aria-hidden="true" />
+        <span>Automático</span>
+      </button>
+      <button type="button" role="tab" aria-selected={selected === "tuca"} onClick={() => onChange("tuca")} className={`${base} ${selected === "tuca" ? active : idle}`}>
+        <Tuca size={18} />
+        <span>Tuca · Orçamento</span>
+      </button>
+      <button type="button" role="tab" aria-selected={selected === "onca"} onClick={() => onChange("onca")} className={`${base} ${selected === "onca" ? active : idle}`}>
+        <Onca size={18} />
+        <span>Onça · Obras</span>
+      </button>
     </div>
   );
 }
@@ -308,7 +513,7 @@ function QuestionForm({
       className="flex items-center gap-2 rounded-2xl border border-border bg-card p-1.5 pl-4 shadow-[0_6px_28px_rgba(26,25,25,0.06)] transition-all focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/25 dark:shadow-[0_6px_28px_rgba(0,0,0,0.32)]"
     >
       <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <label htmlFor="question-input" className="sr-only">Pergunta sobre o orçamento e os gastos federais</label>
+      <label htmlFor="question-input" className="sr-only">Pergunta para a Fauna Pública</label>
       <input
         id="question-input"
         value={question}
@@ -346,16 +551,17 @@ function QuestionForm({
   );
 }
 
-function LoadingCard({ question }: { question: string }) {
+function LoadingCard({ question, requested }: { question: string; requested: SelectedAgent }) {
   const [step, setStep] = useState(0);
   const [nudge, setNudge] = useState<string | null>(null);
+  const steps = LOADING_STEPS[requested];
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setStep((s) => (s + 1) % LOADING_STEPS.length);
+      setStep((s) => (s + 1) % steps.length);
     }, 2400);
     return () => window.clearInterval(id);
-  }, []);
+  }, [steps.length]);
 
   useEffect(() => {
     if (!nudge) return;
@@ -363,16 +569,30 @@ function LoadingCard({ question }: { question: string }) {
     return () => window.clearTimeout(t);
   }, [nudge]);
 
-  const statusText = nudge ?? LOADING_STEPS[step];
+  const statusText = nudge ?? steps[step];
 
   return (
     <div className="flex flex-col items-center space-y-4 rounded-2xl border border-border bg-card px-6 py-12 text-center shadow-xs">
-      <Tuca
-        size={128}
-        mood="thinking"
-        onPoke={() => setNudge("Calma, estou conferindo os números com a lupa!")}
-        className="h-28 w-28 sm:h-32 sm:w-32"
-      />
+      {requested === "onca" ? (
+        <Onca
+          size={128}
+          mood="thinking"
+          onPoke={() => setNudge("Calma, estou conferindo as obras com a lupa!")}
+          className="h-28 w-28 sm:h-32 sm:w-32"
+        />
+      ) : requested === "tuca" ? (
+        <Tuca
+          size={128}
+          mood="thinking"
+          onPoke={() => setNudge("Calma, estou conferindo os números com a lupa!")}
+          className="h-28 w-28 sm:h-32 sm:w-32"
+        />
+      ) : (
+        <div className="flex items-end justify-center gap-2">
+          <Tuca size={108} mood="thinking" onPoke={() => setNudge("A gente já está conferindo!")} className="h-24 w-24 sm:h-28 sm:w-28" />
+          <Onca size={108} mood="thinking" onPoke={() => setNudge("A gente já está conferindo!")} className="h-24 w-24 sm:h-28 sm:w-28" />
+        </div>
+      )}
       <div className="max-w-lg space-y-1.5">
         <h2 className="text-base font-semibold sm:text-lg">{question}</h2>
         <p key={statusText} className="tuca-bubble-in text-xs text-muted-foreground sm:text-sm">
@@ -383,7 +603,21 @@ function LoadingCard({ question }: { question: string }) {
   );
 }
 
-function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, { kind: "idle" }>; onBack: () => void; onAsk: (q: string) => void; loading: boolean }) {
+function ResultView({
+  state,
+  selected,
+  onSelectAgent,
+  onBack,
+  onAsk,
+  loading,
+}: {
+  state: Exclude<State, { kind: "idle" }>;
+  selected: SelectedAgent;
+  onSelectAgent: (v: SelectedAgent) => void;
+  onBack: () => void;
+  onAsk: (q: string) => void;
+  loading: boolean;
+}) {
   return (
     <div className="space-y-6">
       <button
@@ -396,28 +630,54 @@ function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, {
       </button>
 
       <section aria-live="polite">
-        {state.kind === "loading" && <LoadingCard question={state.question} />}
+        {state.kind === "loading" && <LoadingCard question={state.question} requested={state.requested} />}
         {state.kind === "error" && (
-          <Notice tone="error" icon={<AlertCircle className="size-4" aria-hidden="true" />} title={state.question}>
+          <Notice
+            tone="error"
+            agent={state.requested === "onca" ? "onca" : "tuca"}
+            icon={<AlertCircle className="size-4" aria-hidden="true" />}
+            title={state.question}
+          >
             {state.message}
           </Notice>
         )}
         {state.kind === "answer" && <ResultCard key={state.id} question={state.question} answer={state.answer} />}
       </section>
 
-      <section className="pt-2">
-        <QuestionForm onSubmit={onAsk} loading={loading} placeholder="Faça outra pergunta sobre o orçamento…" />
+      <section className="space-y-3 pt-2">
+        <div className="flex justify-start">
+          <AgentTabs selected={selected} onChange={onSelectAgent} />
+        </div>
+        <QuestionForm onSubmit={onAsk} loading={loading} placeholder="Faça outra pergunta…" />
       </section>
     </div>
   );
 }
 
-function Notice({ tone, icon, title, children, footer }: { tone: "warn" | "error"; icon: React.ReactNode; title: string; children: React.ReactNode; footer?: React.ReactNode }) {
+function Notice({
+  tone,
+  agent = "tuca",
+  icon,
+  title,
+  children,
+  footer,
+}: {
+  tone: "warn" | "error";
+  agent?: AgentKey;
+  icon: React.ReactNode;
+  title: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
   const colors = tone === "warn" ? "border-amber-500/35 bg-amber-500/5 text-amber-800 dark:text-amber-300" : "border-red-500/35 bg-red-500/5 text-red-800 dark:text-red-300";
   return (
     <div className={`space-y-4 rounded-2xl border p-5 sm:p-6 ${colors}`}>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-        <Tuca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+        {agent === "onca" ? (
+          <Onca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+        ) : (
+          <Tuca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+        )}
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             {icon}
@@ -433,17 +693,19 @@ function Notice({ tone, icon, title, children, footer }: { tone: "warn" | "error
 
 function ResultCard({ question, answer }: { question: string; answer: Answer }) {
   const [view, setView] = useState<"chart" | "table">(answer.chart === "table" ? "table" : "chart");
+  const isOnca = answer.agente === "onca";
+  const agentKey: AgentKey = isOnca ? "onca" : "tuca";
 
   if (answer.status === "out_of_scope") {
     return (
-      <Notice tone="warn" icon={<HelpCircle className="size-4" aria-hidden="true" />} title="Fora do escopo desta base" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="warn" agent={agentKey} icon={<HelpCircle className="size-4" aria-hidden="true" />} title="Fora do escopo" footer={<TechnicalTrail answer={answer} />}>
         {answer.text}
       </Notice>
     );
   }
   if (answer.status === "failed") {
     return (
-      <Notice tone="error" icon={<AlertCircle className="size-4" aria-hidden="true" />} title="Não foi possível responder" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="error" agent={agentKey} icon={<AlertCircle className="size-4" aria-hidden="true" />} title="Não foi possível responder" footer={<TechnicalTrail answer={answer} />}>
         {answer.text}
       </Notice>
     );
@@ -451,7 +713,7 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
   if (!answer.answers_question) {
     // the model said its result answers a different question: show the sentence, never the data
     return (
-      <Notice tone="warn" icon={<Info className="size-4" aria-hidden="true" />} title="A base não responde exatamente a isso" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="warn" agent={agentKey} icon={<Info className="size-4" aria-hidden="true" />} title="A base não responde exatamente a isso" footer={<TechnicalTrail answer={answer} />}>
         {answer.text}
       </Notice>
     );
@@ -462,15 +724,18 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
   const heroIsMoney = heroIndex >= 0 && isMoneyColumn(answer.columns[heroIndex]);
   const canToggle = answer.chart === "bar" || answer.chart === "line";
   const hasData = answer.rows.length > 0 && answer.chart !== "number";
+  const coverageNote = isOnca ? extractCoverageNote(answer) : null;
 
   return (
     <article className="space-y-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-7">
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            Portal da Transparência
+            {isOnca ? "Respondido pela Onça" : "Respondido pelo Tuca"}
           </span>
+          <span aria-hidden="true">·</span>
+          <span>{isOnca ? "Obrasgov / CGU" : "Portal da Transparência"}</span>
           {answer.cached && (
             <>
               <span aria-hidden="true">·</span>
@@ -496,8 +761,19 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         </div>
       )}
 
+      {coverageNote && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <span>{coverageNote}</span>
+        </div>
+      )}
+
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
-        <Tuca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+        {isOnca ? (
+          <Onca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+        ) : (
+          <Tuca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+        )}
         <p className="text-base leading-relaxed sm:text-[17px]">{answer.text}</p>
       </div>
 

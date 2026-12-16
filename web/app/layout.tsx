@@ -18,8 +18,8 @@ const mono = JetBrains_Mono({
 const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}`;
 
 export const metadata: Metadata = {
-  title: "Tuca · Orçamento Federal",
-  description: "Pergunte em português sobre os gastos do governo federal e veja os dados abertos do Portal da Transparência.",
+  title: "Fauna Pública · Orçamento e Obras Federais",
+  description: "Pergunte em português sobre os gastos do governo federal (Tuca) e obras públicas federais paradas (Onça), com o SQL e a fonte de cada número.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
