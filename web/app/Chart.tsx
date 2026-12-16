@@ -16,24 +16,24 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
         return (
           <div
             key={i}
-            className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-3 text-sm"
+            className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm sm:grid-cols-[minmax(0,14rem)_1fr]"
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
             title={`${r[0]}: ${fullBRL(v)}`}
           >
-            <span className="truncate muted" title={String(r[0])}>{String(r[0])}</span>
+            <span className="truncate text-muted-foreground" title={String(r[0])}>{String(r[0])}</span>
             <div className="flex items-center gap-2">
               <div
-                className="h-5 rounded-r"
+                className="h-5 rounded-r transition-opacity duration-150"
                 style={{
                   width: `${Math.max((Math.abs(v) / max) * 80, 0.5)}%`, // 80%: room for the value label
                   background: "var(--series)",
-                  opacity: hover === null || hover === i ? 1 : 0.55,
-                  borderTopRightRadius: 4,
-                  borderBottomRightRadius: 4,
+                  opacity: hover === null || hover === i ? 1 : 0.45,
+                  borderTopRightRadius: 6,
+                  borderBottomRightRadius: 6,
                 }}
               />
-              <span className="whitespace-nowrap tabular-nums">{compactBRL(v)}</span>
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-foreground">{compactBRL(v)}</span>
             </div>
           </div>
         );
@@ -76,7 +76,7 @@ export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
             <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{fmtX(r[0])}</text>
           ) : null,
         )}
-        <path d={path} fill="none" stroke="var(--series)" strokeWidth={2} strokeLinejoin="round" />
+        <path d={path} fill="none" stroke="var(--series)" strokeWidth={2.2} strokeLinejoin="round" />
         {hover !== null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--axis)" strokeWidth={1} />
@@ -86,11 +86,11 @@ export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
       </svg>
       {hover !== null && (
         <div
-          className="card pointer-events-none absolute top-0 px-2.5 py-1.5 text-xs shadow-sm"
+          className="pointer-events-none absolute top-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-sm"
           style={{ left: `${(x(hover) / W) * 100}%`, transform: "translateX(-50%)" }}
         >
-          <div className="muted">{fmtX(rows[hover][0])}</div>
-          <div className="tabular-nums font-medium">{fullBRL(values[hover])}</div>
+          <div className="text-muted-foreground">{fmtX(rows[hover][0])}</div>
+          <div className="font-mono font-medium tabular-nums">{fullBRL(values[hover])}</div>
         </div>
       )}
     </figure>
