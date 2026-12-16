@@ -2,11 +2,12 @@ from pergunte.llm import Usage
 
 
 class FakeLLM:
-    def __init__(self, in_scope=True, sqls=(), answer_text="R$ 10,00 pagos (valor pago, nov/2024).", cost=0.001):
+    def __init__(self, in_scope=True, sqls=(), answer_text="R$ 10,00 pagos (valor pago, nov/2024).", cost=0.001, answers_question=True):
         self.in_scope = in_scope
         self.sqls = list(sqls)
         self.answer_text = answer_text
         self.cost = cost
+        self.answers_question = answers_question
         self.generate_calls: list[list[tuple[str, str]]] = []
         self.answer_calls: list[tuple[str, str, object]] = []
         self.schemas: list[str] = []
@@ -23,4 +24,4 @@ class FakeLLM:
     def answer(self, question, sql, result, context=""):
         self.answer_calls.append((question, sql, result))
         self.answer_contexts.append(context)
-        return self.answer_text, Usage(cost_usd=self.cost)
+        return self.answer_text, self.answers_question, Usage(cost_usd=self.cost)

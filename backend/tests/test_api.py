@@ -92,3 +92,9 @@ def test_spoofed_forwarded_for_does_not_reset_quota(make, monkeypatch):
     h2 = {"x-forwarded-for": "9.9.9.9, 203.0.113.9"}
     assert client.post("/api/ask", json={"question": "a?"}, headers=h1).status_code == 200
     assert client.post("/api/ask", json={"question": "b?"}, headers=h2).status_code == 429
+
+
+def test_non_answer_is_not_cached(make):
+    client, app = make(llm=FakeLLM(sqls=[GOOD] * 4, answers_question=False))
+    client.post("/api/ask", json={"question": "Quanto foi pago em 2026?"})
+    assert app.state.cache.get("Quanto foi pago em 2026?") is None

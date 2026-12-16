@@ -30,6 +30,14 @@ class QueryResult:
     truncated: bool
 
 
+def _always_true(node: exp.Expression) -> bool:
+    if isinstance(node, exp.Boolean):
+        return node.this is True
+    if isinstance(node, exp.EQ) and isinstance(node.left, exp.Literal) and isinstance(node.right, exp.Literal):
+        return node.left.this == node.right.this
+    return False
+
+
 def _check(tree: exp.Expression) -> None:
     if not isinstance(tree, (exp.Select, exp.SetOperation)):
         raise SqlRejected(f"only SELECT is allowed, got {type(tree).__name__}")
@@ -37,6 +45,11 @@ def _check(tree: exp.Expression) -> None:
         # SUMMARIZE/DESCRIBE take a path or query as a literal, invisible to the table checks below
         if isinstance(node, (exp.Summarize, exp.Describe, exp.Command, exp.Pragma)):
             raise SqlRejected(f"{type(node).__name__} is not allowed")
+    for node in tree.find_all(exp.Or):
+        for side in (node.left, node.right):
+            side = side.unnest() if isinstance(side, exp.Paren) else side
+            if _always_true(side):
+                raise SqlRejected("a filter that is always true (OR TRUE / OR 1 = 1) is not allowed")
     cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
     for table in tree.find_all(exp.Table):
         if table.args.get("db") or table.args.get("catalog"):

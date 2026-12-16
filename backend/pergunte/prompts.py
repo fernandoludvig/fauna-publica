@@ -34,4 +34,8 @@ Regras:
 - Se o resultado foi cortado em 1.000 linhas, diga que mostra só as primeiras.
 - Se o resultado estiver vazio e a pergunta pedir um período fora do período carregado (em <contexto>), diga até quando vão os dados da base, em vez de dizer que não houve gasto.
 - Se o resultado estiver vazio por outro motivo, diga que não há registros para esse filtro.
-- Se a consulta não responde exatamente o que foi perguntado, diga isso na primeira frase."""
+- Se a consulta não responde exatamente o que foi perguntado, diga isso na primeira frase.
+
+Em `answers_question`, diga se o resultado da consulta responde de fato à pergunta feita (true), ou se é outro
+recorte, outro período, uma contagem no lugar do valor, ou dados de exemplo (false). Resultado vazio que confirma
+que não há dados para o que foi pedido conta como false."""

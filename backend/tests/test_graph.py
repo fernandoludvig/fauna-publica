@@ -85,3 +85,17 @@ def test_loaded_period_reaches_generator_and_answer(db_path):
     run(llm, db_path)
     assert "Período carregado na base: 2024-11 a 2024-11" in llm.schemas[0]
     assert "2024-11 a 2024-11" in llm.answer_contexts[0]
+
+
+def test_empty_feedback_forbids_dropping_filters():
+    from pergunte.graph import EMPTY_FEEDBACK
+
+    text = EMPTY_FEEDBACK.lower()
+    assert "não remova" in text and "fora do período" in text
+
+
+def test_answer_that_does_not_answer_drops_the_data(db_path):
+    llm = FakeLLM(sqls=[GOOD], answers_question=False)
+    r = run(llm, db_path)
+    assert r.status == "ok" and r.answers_question is False
+    assert r.chart is None and r.rows == []

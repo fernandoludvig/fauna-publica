@@ -25,7 +25,8 @@ class LLM(Protocol):
 
     def generate_sql(self, question: str, schema: str, previous: list[tuple[str, str]]) -> tuple[str, Usage]: ...
 
-    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, Usage]: ...
+    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, bool, Usage]: ...
+    # the bool: does this result answer the question asked? False hides the data on the page
 
 
 # US$ per million tokens (input, output), prompts up to 100K tokens.
@@ -76,6 +77,7 @@ class _Sql(BaseModel):
 
 class _Answer(BaseModel):
     text: str
+    answers_question: bool
 
 
 class LLMRefused(Exception):
@@ -134,7 +136,7 @@ class ClaudeLLM:
         out, usage = self._call(system, user, _Sql, max_tokens=MAX_TOKENS["generate"])
         return out.sql, usage
 
-    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, Usage]:
+    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, bool, Usage]:
         rows = [[str(v) for v in r] for r in result.rows[:50]]
         user = (
             f"<contexto>{context}</contexto>\n<pergunta>{question}</pergunta>\n<sql>{sql}</sql>\n"
@@ -143,4 +145,4 @@ class ClaudeLLM:
             f"{json.dumps(rows, ensure_ascii=False)}</linhas>"
         )
         out, usage = self._call([{"type": "text", "text": prompts.ANSWER}], user, _Answer, max_tokens=MAX_TOKENS["answer"])
-        return out.text, usage
+        return out.text, out.answers_question, usage

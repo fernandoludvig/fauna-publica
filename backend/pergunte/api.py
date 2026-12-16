@@ -112,7 +112,7 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
             result = AskResult("failed", "Não consegui responder agora. Tente de novo em instantes.", None, 0, [], [], False, None, estimate_usd)
         tracing.score(trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
         payload = asdict(result)
-        if result.status in ("ok", "out_of_scope"):
+        if result.status == "out_of_scope" or (result.status == "ok" and result.answers_question):
             app.state.cache.put(question, payload)
         return {**payload, "cached": False}
 

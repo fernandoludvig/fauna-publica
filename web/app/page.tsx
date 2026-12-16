@@ -18,6 +18,7 @@ type Answer = {
   chart: "number" | "bar" | "line" | "table" | null;
   cost_usd: number;
   cached: boolean;
+  answers_question: boolean;
 };
 
 type Meta = { baixado_em: string; periodo: { inicio: string; fim: string }; exemplos: string[] };

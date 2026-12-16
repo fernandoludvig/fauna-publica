@@ -100,3 +100,18 @@ def test_connection_blocks_external_access_even_if_validation_is_bypassed(db_pat
         assert con.execute("SELECT count(*) FROM despesas").fetchone()[0] == 6
     finally:
         con.close()
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT acao FROM despesas WHERE mes >= DATE '2026-02-01' OR TRUE",
+    "SELECT acao FROM despesas WHERE uf = 'SC' OR 1 = 1",
+    "SELECT acao FROM despesas WHERE (uf = 'SC') OR (TRUE)",
+])
+def test_rejects_tautological_or(sql):
+    # seen live: told the result was empty, the model added OR TRUE to get rows back
+    with pytest.raises(SqlRejected):
+        validate_sql(sql)
+
+
+def test_accepts_legitimate_or():
+    assert validate_sql("SELECT acao FROM despesas WHERE uf = 'SC' OR uf = 'PR'")

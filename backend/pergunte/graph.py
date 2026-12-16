@@ -18,7 +18,10 @@ from pergunte.llm import LLM
 from pergunte.sqlguard import QueryResult, run_query
 
 SAFETY_CEILING = 15  # used only when the cap is disabled for the loop experiment
-EMPTY_FEEDBACK = "resultado vazio; confira filtros, acentos e o período"
+EMPTY_FEEDBACK = (
+    "resultado vazio. Confira acentos e grafia dos filtros de texto. Se a pergunta pede um mês fora do período "
+    "carregado, o vazio está correto: repita a mesma consulta. Não remova nem afrouxe filtros só para ter linhas."
+)
 OUT_OF_SCOPE_TEXT = (
     "Esse dado não está nesta base. Ela tem a execução da despesa do governo federal "
     "(empenhado, liquidado e pago) por órgão, função, programa, elemento de despesa, UF e emenda, de 2023 em diante."
@@ -36,6 +39,7 @@ class AskResult:
     truncated: bool
     chart: Chart | None
     cost_usd: float
+    answers_question: bool = True
 
 
 class State(TypedDict, total=False):
@@ -49,6 +53,7 @@ class State(TypedDict, total=False):
     text: str
     status: str
     cost: float
+    answers: bool
 
 
 def _json_value(v):
@@ -99,8 +104,8 @@ def build_graph(llm: LLM, db_path: Path, max_attempts: int | None = 3):
         return {"result": result}
 
     def respond(s: State) -> State:
-        text, usage = llm.answer(s["question"], s["sql"], s["result"], context=f"Período carregado na base: {period}.")
-        return {"text": text, "status": "ok", "cost": s["cost"] + usage.cost_usd}
+        text, answers, usage = llm.answer(s["question"], s["sql"], s["result"], context=f"Período carregado na base: {period}.")
+        return {"text": text, "status": "ok", "answers": answers, "cost": s["cost"] + usage.cost_usd}
 
     def give_up(s: State) -> State:
         return {"text": f"Não consegui responder depois de {s['attempts']} tentativas.", "status": "failed"}
@@ -135,7 +140,9 @@ def ask(graph, question: str, callbacks: list | None = None) -> AskResult:
         config["callbacks"] = callbacks
     s = graph.invoke({"question": question, "previous": [], "attempts": 0, "cost": 0.0}, config=config)
     result: QueryResult | None = s.get("result")
-    ok = s["status"] == "ok" and result is not None
+    answers = s.get("answers", True)
+    # a result that answers some other question is not shown: the sentence explains, the data stays out
+    ok = s["status"] == "ok" and result is not None and answers
     return AskResult(
         status=s["status"],
         text=s["text"],
@@ -146,4 +153,5 @@ def ask(graph, question: str, callbacks: list | None = None) -> AskResult:
         truncated=result.truncated if ok else False,
         chart=choose_chart(result.columns, result.rows) if ok else None,
         cost_usd=s["cost"],
+        answers_question=answers,
     )
