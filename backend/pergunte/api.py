@@ -54,7 +54,7 @@ def _meta(db_path: Path) -> dict:
 
 
 def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = None, cap_usd: float | None = None,
-               per_ip_per_day: int = 20, estimate_usd: float | None = None, max_attempts: int = 3) -> FastAPI:
+               per_ip_per_day: int | None = None, estimate_usd: float | None = None, max_attempts: int = 3) -> FastAPI:
     model = os.environ.get("MODEL", "claude-haiku-5-5")
     if llm is None and os.environ.get("FAKE_LLM") == "1":
         from pergunte.devfake import DevFakeLLM
@@ -71,6 +71,8 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
     db_path = Path(db_path or os.environ.get("DB_PATH", "data/orcamento.duckdb"))
     guard_path = Path(guard_path or os.environ.get("GUARD_PATH", "data/guard.sqlite"))
     cap = cap_usd if cap_usd is not None else float(os.environ.get("DAILY_CAP_USD", "0.90"))
+    if per_ip_per_day is None:
+        per_ip_per_day = int(os.environ.get("PER_IP_PER_DAY", "20"))
 
     app = FastAPI(title="Pergunte ao Orçamento")
     origins = [o for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o]

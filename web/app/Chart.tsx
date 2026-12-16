@@ -1,0 +1,103 @@
+"use client";
+
+import { useState } from "react";
+import { compactBRL, fullBRL, monthLabel } from "@/lib/format";
+
+type Row = (string | number | null)[];
+
+export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
+  const values = rows.map((r) => Number(r[1]));
+  const max = Math.max(...values.map((v) => Math.abs(v)), 1);
+  const [hover, setHover] = useState<number | null>(null);
+  return (
+    <figure aria-label={label} className="space-y-1.5">
+      {rows.map((r, i) => {
+        const v = values[i];
+        return (
+          <div
+            key={i}
+            className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-3 text-sm"
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            title={`${r[0]}: ${fullBRL(v)}`}
+          >
+            <span className="truncate muted" title={String(r[0])}>{String(r[0])}</span>
+            <div className="flex items-center gap-2">
+              <div
+                className="h-5 rounded-r"
+                style={{
+                  width: `${Math.max((Math.abs(v) / max) * 100, 0.5)}%`,
+                  background: "var(--series)",
+                  opacity: hover === null || hover === i ? 1 : 0.55,
+                  borderTopRightRadius: 4,
+                  borderBottomRightRadius: 4,
+                }}
+              />
+              <span className="whitespace-nowrap tabular-nums">{compactBRL(v)}</span>
+            </div>
+          </div>
+        );
+      })}
+    </figure>
+  );
+}
+
+export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
+  const W = 640, H = 240, L = 84, R = 12, T = 12, B = 28;
+  const values = rows.map((r) => Number(r[1]));
+  const max = Math.max(...values, 0);
+  const min = Math.min(...values, 0);
+  const x = (i: number) => L + (rows.length === 1 ? 0 : (i / (rows.length - 1)) * (W - L - R));
+  const y = (v: number) => T + (1 - (v - min) / (max - min || 1)) * (H - T - B);
+  const ticks = [min, (min + max) / 2, max];
+  const [hover, setHover] = useState<number | null>(null);
+  const path = values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ");
+  const every = Math.ceil(rows.length / 8);
+
+  function onMove(e: React.MouseEvent<SVGSVGElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * W;
+    const i = Math.round(((px - L) / (W - L - R)) * (rows.length - 1));
+    setHover(Math.min(Math.max(i, 0), rows.length - 1));
+  }
+
+  return (
+    <figure aria-label={label} className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img">
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
+            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">{compactBRL(t)}</text>
+          </g>
+        ))}
+        <line x1={L} x2={W - R} y1={y(Math.max(min, 0))} y2={y(Math.max(min, 0))} stroke="var(--axis)" strokeWidth={1} />
+        {rows.map((r, i) =>
+          i % every === 0 ? (
+            <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{fmtX(r[0])}</text>
+          ) : null,
+        )}
+        <path d={path} fill="none" stroke="var(--series)" strokeWidth={2} strokeLinejoin="round" />
+        {hover !== null && (
+          <g>
+            <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--axis)" strokeWidth={1} />
+            <circle cx={x(hover)} cy={y(values[hover])} r={4.5} fill="var(--series)" stroke="var(--surface)" strokeWidth={2} />
+          </g>
+        )}
+      </svg>
+      {hover !== null && (
+        <div
+          className="card pointer-events-none absolute top-0 px-2.5 py-1.5 text-xs shadow-sm"
+          style={{ left: `${(x(hover) / W) * 100}%`, transform: "translateX(-50%)" }}
+        >
+          <div className="muted">{fmtX(rows[hover][0])}</div>
+          <div className="tabular-nums font-medium">{fullBRL(values[hover])}</div>
+        </div>
+      )}
+    </figure>
+  );
+}
+
+function fmtX(v: string | number | null): string {
+  if (typeof v === "string" && /^\d{4}-\d{2}$/.test(v)) return monthLabel(v);
+  return String(v);
+}
