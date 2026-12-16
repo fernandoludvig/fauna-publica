@@ -83,6 +83,50 @@ def _loaded_period(db_path: Path, period_sql: str) -> str:
     return f"{_format_period_bound(row[0])} a {_format_period_bound(row[1])}"
 
 
+def _agent_coverage_notes(db_path: Path, agent: Agent) -> str:
+    """Describe any partial-slice or empty companion tables so the agent never hallucinates zeros."""
+    if agent.key != "onca":
+        return ""
+    from pergunte.sqlguard import connect_read_only
+
+    companion = (
+        ("obras_municipios", "municípios/IBGE por obra"),
+        ("execucao_fisica", "percentual de execução física"),
+        ("empenhos_obra", "empenhos ligados às obras"),
+        ("pagamentos_obra", "pagamentos da CGU ligados às obras"),
+    )
+    con = connect_read_only(db_path)
+    try:
+        tables = {r[0].lower() for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+        notes: list[str] = []
+        if "obras" in tables:
+            situacoes = {
+                str(r[0]).strip()
+                for r in con.execute("SELECT DISTINCT situacao FROM obras WHERE coalesce(situacao, '') <> ''").fetchall()
+            }
+            if situacoes == {"Paralisada"}:
+                notes.append(
+                    "Recorte atual da base: a tabela obras contém apenas as obras atualmente com situacao = 'Paralisada' "
+                    "(e paralisacoes contém o histórico completo de paralisações e cancelamentos). Se perguntarem sobre "
+                    "obras concluídas, em execução ou o total geral de todas as obras federais, informe claramente que "
+                    "esta carga inicial traz apenas obras atualmente paralisadas."
+                )
+        empty_tables: list[str] = []
+        for table, desc in companion:
+            if table not in tables or con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0:
+                empty_tables.append(f"{table} ({desc})")
+        if empty_tables:
+            notes.append(
+                "Tabelas ainda sem registros nesta carga inicial: "
+                + ", ".join(empty_tables)
+                + ". NÃO responda que o valor pago, empenhado ou percentual é zero quando depender dessas tabelas; "
+                "explique honestamente que esses dados complementares ainda não foram carregados nesta versão inicial da base."
+            )
+    finally:
+        con.close()
+    return "\n".join(notes)
+
+
 def _call_classify(llm: LLM, question: str, prompt: str):
     try:
         return llm.classify(question, prompt=prompt)
@@ -111,7 +155,10 @@ def _call_answer(llm: LLM, question: str, sql: str, result: QueryResult, context
 def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_attempts: int | None = 3):
     limit = max_attempts if max_attempts is not None else SAFETY_CEILING
     period = _loaded_period(db_path, agent.period_sql)
-    schema = f"{schema_prompt(agent.schema_file)}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo."
+    coverage_notes = _agent_coverage_notes(db_path, agent)
+    extra_block = f"\n\n{coverage_notes}" if coverage_notes else ""
+    schema = f"{schema_prompt(agent.schema_file)}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo.{extra_block}"
+    answer_context = f"Período carregado na base: {period}.{extra_block}"
 
     def classify(s: State) -> State:
         ok, _, usage = _call_classify(llm, s["question"], agent.classify_prompt)
@@ -142,7 +189,7 @@ def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_atte
             s["question"],
             s["sql"],
             s["result"],
-            context=f"Período carregado na base: {period}.",
+            context=answer_context,
             prompt=agent.answer_prompt,
         )
         return {"text": text, "status": "ok", "answers": answers, "cost": s["cost"] + usage.cost_usd}

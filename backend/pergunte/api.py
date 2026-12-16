@@ -75,11 +75,23 @@ def _meta(db_path: Path) -> tuple[dict, set[str]]:
             (n_obras,) = con.execute("SELECT count(*) FROM obras").fetchone()
             (atualizado,) = con.execute("SELECT max(atualizado_em) FROM obras_carga").fetchone()
             onca_data = atualizado.strftime("%Y-%m-%d") if atualizado else ""
+            has_pagamentos = (
+                "pagamentos_obra" in tables and con.execute("SELECT count(*) FROM pagamentos_obra").fetchone()[0] > 0
+            )
+            has_execucao = (
+                "execucao_fisica" in tables and con.execute("SELECT count(*) FROM execucao_fisica").fetchone()[0] > 0
+            )
+            onca_exemplos = [
+                ex
+                for ex in AGENTS["onca"].exemplos
+                if (has_pagamentos or "pago" not in ex["pergunta"].lower())
+                and (has_execucao or "execução física" not in ex["pergunta"].lower())
+            ]
             agentes["onca"] = {
                 "nome": AGENTS["onca"].nome,
                 "periodo": {"atualizado_em": onca_data},
                 "registros": n_obras,
-                "exemplos": AGENTS["onca"].exemplos,
+                "exemplos": onca_exemplos,
             }
             available.add("onca")
     finally:

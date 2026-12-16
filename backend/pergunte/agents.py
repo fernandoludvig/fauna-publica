@@ -48,6 +48,8 @@ ONCA_EXAMPLES = [
     {"categoria": "Execução física", "pergunta": "Qual o percentual médio de execução física das obras paralisadas?"},
     {"categoria": "Por órgão", "pergunta": "Qual o valor previsto das obras paralisadas por órgão?"},
     {"categoria": "Por estado", "pergunta": "Quantas obras estão paralisadas no Maranhão?"},
+    {"categoria": "Maiores obras", "pergunta": "Quais as 10 maiores obras paralisadas por valor previsto?"},
+    {"categoria": "Histórico anual", "pergunta": "Quantas paralisações foram registradas por ano?"},
 ]
 
 

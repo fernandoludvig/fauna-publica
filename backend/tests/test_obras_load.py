@@ -142,3 +142,41 @@ def test_load_obras_resumes_after_interruption(tmp_path):
     assert proj_pages_fetched_in_run2 == [2]
     assert con.execute("SELECT count(*) FROM obras").fetchone()[0] == 3
     con.close()
+
+
+def test_load_obras_partial_endpoints_creates_empty_companion_tables(tmp_path):
+    pages = _fixture_pages()
+    seen_params: list[tuple[str, dict | None]] = []
+
+    class TrackingClient(FakeHttpClient):
+        def get(self, url: str, params: dict | None = None):
+            seen_params.append((url.rstrip("/").split("/")[-1], params))
+            return super().get(url, params=params)
+
+    client = TrackingClient(pages)
+    db = tmp_path / "partial.duckdb"
+    con = duckdb.connect(str(db))
+    counts = load_obras(
+        con,
+        client=client,
+        state_dir=tmp_path / "state",
+        pause_s=0,
+        situacao="Paralisada",
+        endpoints=("projeto-investimento", "historico-situacao-cancelada-paralisada"),
+    )
+
+    called_endpoints = {ep for ep, _ in seen_params}
+    assert called_endpoints == {"data-atualizacao", "projeto-investimento", "historico-situacao-cancelada-paralisada"}
+    proj_params = [p for ep, p in seen_params if ep == "projeto-investimento"][0]
+    assert proj_params["situacao"] == "Paralisada"
+
+    assert counts["obras"] == 3
+    assert counts["paralisacoes"] == 3
+    assert counts["obras_municipios"] == 0
+    assert counts["execucao_fisica"] == 0
+    assert counts["empenhos_obra"] == 0
+
+    for empty_table in ("obras_municipios", "execucao_fisica", "empenhos_obra", "pagamentos_obra"):
+        assert con.execute(f"SELECT count(*) FROM {empty_table}").fetchone()[0] == 0
+    con.close()
+

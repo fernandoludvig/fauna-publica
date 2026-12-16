@@ -158,6 +158,7 @@ def _fetch_paginated(
     page_size: int = PAGE_SIZE,
     pause_s: float = 1.0,
     extra_params: dict | None = None,
+    progress: bool = False,
 ) -> Path:
     """Download all pages of an endpoint into a JSONL checkpoint file, resuming if interrupted."""
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -165,6 +166,8 @@ def _fetch_paginated(
     meta_path = state_dir / f"{endpoint}.meta.json"
 
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if meta.get("extra_params") != extra_params:
+        meta = {}
     if meta.get("complete") and jsonl_path.exists():
         return jsonl_path
 
@@ -188,9 +191,18 @@ def _fetch_paginated(
             total_pages = int(payload.get("total_pages") or page)
             complete = page >= total_pages or not items
             meta_path.write_text(
-                json.dumps({"last_page": page, "total_pages": total_pages, "complete": complete}),
+                json.dumps(
+                    {
+                        "last_page": page,
+                        "total_pages": total_pages,
+                        "complete": complete,
+                        "extra_params": extra_params,
+                    }
+                ),
                 encoding="utf-8",
             )
+            if progress and (page == 1 or page % 10 == 0 or complete):
+                print(f"  {endpoint}: page {page}/{total_pages}", flush=True)
             if complete:
                 break
             page += 1
@@ -216,8 +228,17 @@ def load_obras(
     page_size: int = PAGE_SIZE,
     pause_s: float = 1.0,
     situacao: str | None = None,
+    endpoints: tuple[str, ...] = ENDPOINTS,
+    progress: bool = False,
 ) -> dict[str, int]:
-    """Fetch all Obrasgov tables (resumable) and atomically replace them in DuckDB."""
+    """Fetch Obrasgov tables (resumable) and atomically replace them in DuckDB.
+
+    When `endpoints` is a subset of `ENDPOINTS`, skipped tables are still created empty with
+    their full schema so queries never fail on missing tables.
+    """
+    from pergunte.pagamentos_load import ensure_tables as ensure_pagamentos_tables
+
+    selected = set(endpoints)
     own_client = client is None
     if own_client:
         client = httpx.Client(follow_redirects=True, timeout=60, headers={"User-Agent": USER_AGENT})
@@ -236,18 +257,24 @@ def load_obras(
                 page_size=page_size,
                 pause_s=pause_s,
                 extra_params=proj_params if ep == "projeto-investimento" else None,
+                progress=progress,
             )
             for ep in ENDPOINTS
+            if ep in selected
         }
     finally:
         if own_client:
             client.close()
 
-    obras_rows = [_flatten_obra(x) for x in _iter_jsonl(files["projeto-investimento"])]
-    mun_rows = [_flatten_municipio(x) for x in _iter_jsonl(files["geometria"])]
-    par_rows = [_flatten_paralisacao(x) for x in _iter_jsonl(files["historico-situacao-cancelada-paralisada"])]
-    exec_raw = [_flatten_execucao(x) for x in _iter_jsonl(files["execucao-fisica"])]
-    emp_rows = [_flatten_empenho(x) for x in _iter_jsonl(files["empenho"])]
+    obras_rows = [_flatten_obra(x) for x in _iter_jsonl(files["projeto-investimento"])] if "projeto-investimento" in files else []
+    mun_rows = [_flatten_municipio(x) for x in _iter_jsonl(files["geometria"])] if "geometria" in files else []
+    par_rows = (
+        [_flatten_paralisacao(x) for x in _iter_jsonl(files["historico-situacao-cancelada-paralisada"])]
+        if "historico-situacao-cancelada-paralisada" in files
+        else []
+    )
+    exec_raw = [_flatten_execucao(x) for x in _iter_jsonl(files["execucao-fisica"])] if "execucao-fisica" in files else []
+    emp_rows = [_flatten_empenho(x) for x in _iter_jsonl(files["empenho"])] if "empenho" in files else []
 
     # Keep only the latest dt_atualizacao per id_obra in execucao_fisica
     latest_exec: dict[str, tuple] = {}
@@ -344,6 +371,8 @@ def load_obras(
         con.execute("ROLLBACK")
         raise
 
+    ensure_pagamentos_tables(con)
+
     return {
         "obras": len(obras_rows),
         "obras_municipios": len(mun_rows),
@@ -359,6 +388,11 @@ def main() -> None:
     p.add_argument("--state", type=Path, default=Path("data/obras_state"))
     p.add_argument("--pause", type=float, default=1.0, help="seconds between API pages")
     p.add_argument("--recarregar", action="store_true", help="discard saved pagination checkpoints")
+    p.add_argument(
+        "--apenas-paralisadas",
+        action="store_true",
+        help="load only currently stalled works (situacao=Paralisada) and full paralysis history",
+    )
     args = p.parse_args()
 
     if args.recarregar and args.state.exists():
@@ -367,7 +401,11 @@ def main() -> None:
     args.db.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(args.db))
     try:
-        counts = load_obras(con, state_dir=args.state, pause_s=args.pause)
+        kwargs = {"state_dir": args.state, "pause_s": args.pause, "progress": True}
+        if args.apenas_paralisadas:
+            kwargs["situacao"] = "Paralisada"
+            kwargs["endpoints"] = ("projeto-investimento", "historico-situacao-cancelada-paralisada")
+        counts = load_obras(con, **kwargs)
         for table, n in counts.items():
             print(f"{table}: {n:,} rows")
     finally:

@@ -167,3 +167,70 @@ def test_coverage_columns_are_not_hidden_by_chart_or_api(tmp_path):
     assert ac_row[1] == 170000.75
     assert ac_row[2] == 1 and ac_row[3] == 1
 
+
+def test_onca_graph_adds_coverage_notes_for_partial_load(tmp_path):
+    db = tmp_path / "partial_onca.duckdb"
+    con = duckdb.connect(str(db))
+    pages = {
+        "data-atualizacao": json.loads((OBRAS_FIXTURES / "data_atualizacao.json").read_text(encoding="utf-8")),
+        "projeto-investimento": json.loads((OBRAS_FIXTURES / "projetos.json").read_text(encoding="utf-8")),
+        "historico-situacao-cancelada-paralisada": json.loads((OBRAS_FIXTURES / "paralisacoes.json").read_text(encoding="utf-8")),
+    }
+
+    class _Resp:
+        def __init__(self, p):
+            self._p = p
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._p
+
+    class _Client:
+        def get(self, url, params=None):
+            return _Resp(pages[url.rstrip("/").split("/")[-1]])
+
+    load_obras(
+        con,
+        client=_Client(),
+        state_dir=tmp_path / "state",
+        pause_s=0,
+        situacao="Paralisada",
+        endpoints=("projeto-investimento", "historico-situacao-cancelada-paralisada"),
+    )
+    con.close()
+
+    llm = FakeLLM(sqls=["SELECT count(*) AS n FROM obras WHERE situacao = 'Paralisada'"])
+    r = ask(build_graph(llm, db, agent=AGENTS["onca"]), "Quantas obras estão paradas?")
+    assert r.status == "ok"
+    for text in (llm.schemas[0], llm.answer_contexts[0]):
+        assert "apenas" in text.lower() and "paralisada" in text.lower()
+        assert "pagamentos_obra" in text
+        assert "execucao_fisica" in text
+
+
+def test_onca_graph_omits_coverage_notes_when_full_tables_loaded(tmp_path):
+    from datetime import date
+    from decimal import Decimal
+
+    db = _make_obras_db(tmp_path)
+    con = duckdb.connect(str(db))
+    con.execute(
+        "INSERT INTO obras VALUES ('99999.00-01', 'Obra Concluida', 'Concluída', 'SP', 'MEC', '', '', '', '', '', "
+        "NULL, NULL, NULL, NULL, 1000.00, 100, NULL, NULL, 'SISMOB')"
+    )
+    con.execute(
+        "INSERT INTO pagamentos_obra VALUES ('110594', '2022NE000490', ?, 'PAG1', ?, ?)",
+        [date(2024, 12, 3), Decimal("100.00"), Decimal("0.00")],
+    )
+    con.close()
+
+    llm = FakeLLM(sqls=["SELECT count(*) AS n FROM obras"])
+    r = ask(build_graph(llm, db, agent=AGENTS["onca"]), "Quantas obras no total?")
+    assert r.status == "ok"
+    for text in (llm.schemas[0], llm.answer_contexts[0]):
+        assert "Recorte atual da base" not in text
+        assert "Tabelas ainda sem registros" not in text
+
+

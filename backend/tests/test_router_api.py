@@ -121,3 +121,17 @@ def test_meta_includes_agentes_and_preserves_legacy_fields(full_db, tmp_path):
     assert body["agentes"]["onca"]["nome"] == "Onça"
     assert body["agentes"]["onca"]["registros"] == 3
     assert len(body["agentes"]["onca"]["exemplos"]) >= 4
+
+
+def test_meta_filters_onca_examples_when_companion_tables_empty(full_db, tmp_path):
+    con = duckdb.connect(str(full_db))
+    con.execute("DELETE FROM execucao_fisica")
+    con.close()
+    llm = FakeLLM(sqls=[TUCA_SQL])
+    client, _ = _client(full_db, tmp_path, llm)
+    exemplos = client.get("/api/meta").json()["agentes"]["onca"]["exemplos"]
+    assert len(exemplos) >= 4
+    perguntas = [e["pergunta"].lower() for e in exemplos]
+    assert not any("pago" in p for p in perguntas)
+    assert not any("execução física" in p for p in perguntas)
+
