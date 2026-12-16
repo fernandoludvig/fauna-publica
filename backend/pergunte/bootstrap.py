@@ -1,4 +1,4 @@
-"""Ship the database as Parquet: 232 MB of DuckDB does not fit in git, a zstd Parquet does fit in a release.
+"""Ship the database as Parquet: DuckDB files do not fit in git, zstd Parquets fit in a GitHub release.
 
     python -m pergunte.bootstrap export --db data/orcamento.duckdb --out data/release
     python -m pergunte.bootstrap build  --db data/orcamento.duckdb --url <release base URL>
@@ -10,25 +10,44 @@ from pathlib import Path
 import duckdb
 import httpx
 
-FILES = ("despesas.parquet", "carga.parquet")
+CORE_TABLES = ("despesas", "carga")
+ONCA_TABLES = (
+    "obras",
+    "obras_municipios",
+    "paralisacoes",
+    "execucao_fisica",
+    "empenhos_obra",
+    "pagamentos_obra",
+    "obras_carga",
+)
+ALL_TABLES = (*CORE_TABLES, *ONCA_TABLES)
+FILES = tuple(f"{t}.parquet" for t in ALL_TABLES)
 
 
-def export_parquet(db_path: Path, out_dir: Path) -> tuple[Path, Path]:
+def _existing_tables(con: duckdb.DuckDBPyConnection) -> set[str]:
+    return {r[0].lower() for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+
+
+def export_parquet(db_path: Path, out_dir: Path) -> tuple[Path, ...]:
     out_dir.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path), read_only=True)
     try:
-        paths = []
-        for table, name in zip(("despesas", "carga"), FILES):
-            path = out_dir / name
-            con.execute(f"COPY (SELECT * FROM {table} ORDER BY mes) TO '{path}' (FORMAT parquet, COMPRESSION zstd)")
+        present = _existing_tables(con)
+        paths: list[Path] = []
+        for table in ALL_TABLES:
+            if table not in present:
+                continue
+            path = out_dir / f"{table}.parquet"
+            order = " ORDER BY mes" if table in CORE_TABLES else ""
+            con.execute(f"COPY (SELECT * FROM {table}{order}) TO '{path}' (FORMAT parquet, COMPRESSION zstd)")
             paths.append(path)
     finally:
         con.close()
-    return paths[0], paths[1]
+    return tuple(paths)
 
 
-def build_from_parquet(db_path: Path, despesas: Path, carga: Path) -> bool:
-    """Create the database from the two files. Returns False, doing nothing, if it already exists."""
+def build_from_parquet(db_path: Path, despesas: Path, carga: Path, extra: dict[str, Path] | None = None) -> bool:
+    """Create the database from Parquet files. Returns False, doing nothing, if it already exists."""
     if db_path.exists():
         return False
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -38,15 +57,27 @@ def build_from_parquet(db_path: Path, despesas: Path, carga: Path) -> bool:
     try:
         con.execute(f"CREATE TABLE despesas AS SELECT * FROM read_parquet('{despesas}')")
         con.execute(f"CREATE TABLE carga AS SELECT * FROM read_parquet('{carga}')")
+        for table, path in (extra or {}).items():
+            con.execute(f"CREATE TABLE {table} AS SELECT * FROM read_parquet('{path}')")
     finally:
         con.close()
     tmp.rename(db_path)  # a half-built file never sits at the real path
     return True
 
 
-def _download(url: str, dest: Path) -> Path:
+def build_from_dir(db_path: Path, parquet_dir: Path) -> bool:
+    """Create the database from all known Parquet files found inside `parquet_dir`."""
+    despesas = parquet_dir / "despesas.parquet"
+    carga = parquet_dir / "carga.parquet"
+    extra = {t: parquet_dir / f"{t}.parquet" for t in ONCA_TABLES if (parquet_dir / f"{t}.parquet").exists()}
+    return build_from_parquet(db_path, despesas, carga, extra=extra)
+
+
+def _download(url: str, dest: Path, *, optional: bool = False) -> Path | None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with httpx.stream("GET", url, follow_redirects=True, timeout=300) as r:
+        if optional and r.status_code == 404:
+            return None
         r.raise_for_status()
         with dest.open("wb") as f:
             for chunk in r.iter_bytes(1 << 20):
@@ -69,11 +100,22 @@ def main() -> None:
         print(f"{args.db} exists, nothing to do")
         return
     raw = args.db.parent / "raw"
-    despesas, carga = (_download(f"{args.url.rstrip('/')}/{name}", raw / name) for name in FILES)
-    build_from_parquet(args.db, despesas, carga)
-    for f in (despesas, carga):
+    base = args.url.rstrip("/")
+    downloaded: list[Path] = []
+    despesas = _download(f"{base}/despesas.parquet", raw / "despesas.parquet")
+    carga = _download(f"{base}/carga.parquet", raw / "carga.parquet")
+    assert despesas is not None and carga is not None
+    downloaded.extend([despesas, carga])
+    extra: dict[str, Path] = {}
+    for table in ONCA_TABLES:
+        path = _download(f"{base}/{table}.parquet", raw / f"{table}.parquet", optional=True)
+        if path is not None:
+            extra[table] = path
+            downloaded.append(path)
+    build_from_parquet(args.db, despesas, carga, extra=extra)
+    for f in downloaded:
         f.unlink()
-    print(f"built {args.db}")
+    print(f"built {args.db} ({len(downloaded)} tables)")
 
 
 if __name__ == "__main__":

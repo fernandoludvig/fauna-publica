@@ -1,17 +1,15 @@
-# Pergunte ao Orçamento
+# Fauna Pública (Pergunte ao Orçamento + Onça)
 
 **Live: https://pergunte-ao-orcamento.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
 
-On the site the agent is **Tuca**, a toucan chick with a magnifying glass (illustration generated with Gemini, `web/public/tuca.webp`).
+**Fauna Pública** brings together two read-only text-to-SQL agents over Brazilian federal open data:
 
-Ask a question in Portuguese about Brazilian federal spending ("Quais os 5 órgãos que
-mais pagaram em 2024?") and get the number, a chart or a table, together with the path
-that produced it: the SQL that ran, how many attempts it took and what it cost.
+- **Tuca** (toucan chick with a magnifying glass, `web/public/tuca*.webp`) — federal budget execution (`despesas`, 3.1M rows, Jan/2023–Nov/2026, Portal da Transparência/CGU).
+- **Onça** (jaguar cub with a hard hat and magnifying glass, `web/public/onca*.webp`) — federal public works (`Obrasgov` public API), especially stalled works (*obras paralisadas*), cross-referenced with CGU daily expense payments (`obra → empenho → pagamento`).
 
-Under the page is a small agent: it writes SQL over 3.1 million rows of open data, runs
-it, reads the database's error when it fails, fixes the query, and **stops after three
-attempts**. The loop bound, the read-only SQL gate and the daily spend cap are the
-engineering; the model is the easy part.
+A reception router (`LLM.route`) dispatches questions automatically between **Tuca**, **Onça**, or **out of scope**, or visitors can pick an agent directly in the UI. Every answer returns the number, a neutral explanation, a chart or table, and the exact SQL, attempts, and cost.
+
+Under each agent is the same bounded LangGraph loop: write DuckDB SQL, validate it in code (`sqlguard` per-agent table allowlist), execute read-only, feed errors back, and **stop after three attempts**. The loop bound, the read-only SQL gate, and the daily spend cap are the engineering; the model is the easy part.
 
 ## Architecture
 
@@ -171,19 +169,56 @@ that the budget reservation was below the real worst case (US$ 0.006 reserved ag
 up to US$ 0.012), and that the cap was not atomic across worker processes. All three
 are fixed with tests.
 
+## Onça — Federal Public Works & Payment Cross-Join
+
+**Positioning:** *"Quanto já foi pago em obras que estão paradas, onde e por quê — com o SQL e a fonte de cada número."*
+
+### Sources & tables
+
+1. **Obrasgov public API** (`https://api-publica.obrasgov.gestao.gov.br/obras`, no key, daily updates, `pagina` 1-based, `tamanho_da_pagina` up to 100):
+   - Loaded via resumable CLI `uv run python -m pergunte.obras_load --db data/orcamento.duckdb` into:
+     `obras`, `obras_municipios`, `paralisacoes`, `execucao_fisica` (latest per work), `empenhos_obra`, and `obras_carga`.
+   - Note: the legacy `api.obrasgov.gestao.gov.br` endpoint sits behind a Cloudflare challenge and is never used.
+2. **CGU daily expense ZIPs** (`.../saida/despesas/AAAAMMDD_Despesas.zip`, Jan/2023–Nov/2026):
+   - Loaded via resumable CLI `uv run python -m pergunte.pagamentos_load --db data/orcamento.duckdb --desde 2023-01-01 --ate 2026-11-30` (5 s pause, stops cleanly on 403/405/429 and resumes from `pagamentos_carga`).
+   - Joins `Código Empenho` (`ug = codigo[:6]`, `numero = codigo[11:]`) against `empenhos_obra`, storing only matching rows in `pagamentos_obra` and `empenhos_cgu`.
+
+### Traps & mandatory coverage rule (`backend/pergunte/schema_onca.md`)
+
+- **`eixos_tipos` is wrong on many FNDE works:** schools appear tagged as *"Infraestrutura Hídrica, Portos, Hidrovia / Dragagem"*. Area classification filters by `orgao` and `nome`, not `eixo`/`tipo`.
+- **"Paralisada agora" vs. "já foi paralisada":** currently stalled = `obras.situacao = 'Paralisada'`; ever stalled = present in `paralisacoes`.
+- **Multiple municipalities / rows per work:** never sum `obras.valor_previsto` after joining `obras_municipios`, `paralisacoes`, `empenhos_obra`, or `pagamentos_obra` without deduplicating by `obras.id`.
+- **Mandatory payment coverage:** every payment total must include `obras_com_pagamento`, `total_obras`, and the CGU payment window (Jan/2023–Nov/2026). Answers stay strictly neutral and descriptive (no accusations, no personal data / CPF).
+
+### Onça & router evaluations
+
+- `backend/evals/golden_onca.jsonl` — 38 cases (24 Obrasgov SQL + 8 `pagamentos_obra` cross-joins with coverage + 6 out-of-scope).
+- `backend/evals/router.jsonl` — 21 cases across `tuca`, `onca`, and `fora`.
+
+```bash
+cd backend
+uv run --env-file .env python -m evals.run --agente onca --max-attempts 3
+uv run --env-file .env python -m evals.run --router
+```
+
+*(Live LLM eval runs require `ANTHROPIC_API_KEY` and a populated DuckDB with Obrasgov + CGU payments loaded.)*
+
 ## Running it
 
 ```bash
 cd backend
 uv sync
-uv run python -m pergunte.load --desde 2023-01      # downloads and loads the data
-uv run pytest -q                                     # 101 tests, no API key needed
+uv run python -m pergunte.load --desde 2023-01                          # Tuca monthly expenses
+uv run python -m pergunte.obras_load --db data/orcamento.duckdb         # Onça Obrasgov tables
+uv run python -m pergunte.pagamentos_load --db data/orcamento.duckdb    # CGU daily obra payments
+uv run python -m pergunte.bootstrap export --db data/orcamento.duckdb --out data/release
+uv run pytest -q                                                        # offline unit + integration tests
 ANTHROPIC_API_KEY=... uv run uvicorn pergunte.api:app --port 8000
-FAKE_LLM=1 uv run uvicorn pergunte.api:app --port 8000   # canned model, for UI work
+FAKE_LLM=1 uv run uvicorn pergunte.api:app --port 8000                  # canned model, for UI work
 
 cd ../web
 npm install
-NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev    # http://localhost:3200
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev                   # http://localhost:3200
 ```
 
 Environment variables: see `.env.example`. `DAILY_CAP_USD` must stay below 1.00; the
@@ -191,14 +226,12 @@ code refuses to start otherwise.
 
 ## Known limits
 
-- **One table, one source.** No salaries, contracts, revenues or state budgets.
-- **December 2026 is not published yet.** Run the loader again when it is; it only
-  downloads months it doesn't have.
-- **Per-visitor quota is per IP**, hashed with a salt. It stops casual abuse, not a
-  determined one; the daily cap is the real ceiling.
-- **The answer sentence is written by the model** from the query result. The number
-  shown above it and the table come from the database, not from the model.
-- **Whether a result answers the question is the model's own judgement**
-  (`answers_question`). It caught every substitution seen so far, but nothing in code
-  checks it.
-- **40 questions, one table, one prompt.** A single case moves accuracy by 2.5 points.
+- **Not every obra empenho appears in the CGU daily files** (8 of 26 in the Dec 3, 2024 sample test were absent, including 6 from UG 120195; documented as a coverage limit).
+- **Many obras have no linked empenho in Obrasgov** (1 of 3 in initial sampling), so payment totals always display exact coverage (*"pagamentos encontrados para X de Y obras"*).
+- **Payments before January 2023 are excluded** (CGU daily payment window starts in Jan/2023).
+- **Work sector/area is inferred from `orgao` and `nome`**, because official `eixos_tipos` mislabels many FNDE schools.
+- **Render's free tier sleeps after inactivity**, resetting the in-container SQLite daily spend counter on restart (keep a hard monthly spend cap in the Anthropic Console).
+- **December 2026 monthly expenses are not published yet.** Run the loader again when published; it only downloads missing months.
+- **Per-visitor quota is per IP**, hashed with a salt. It stops casual abuse, not a determined one; the daily cap is the real ceiling.
+- **The answer sentence is written by the model** from the query result. The number shown above it and the table come from the database, not from the model.
+- **Whether a result answers the question is the model's own judgement** (`answers_question`). It caught every substitution seen so far, but nothing in code checks it.
