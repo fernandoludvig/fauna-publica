@@ -36,7 +36,7 @@ Emenda parlamentar
 Natureza do gasto
 - `cod_categoria_economica`, `categoria_economica` — "DESPESAS CORRENTES" ou "DESPESAS DE CAPITAL".
 - `cod_grupo_despesa`, `grupo_despesa` — "Pessoal e Encargos Sociais", "Outras Despesas Correntes", "Investimentos", "Inversões Financeiras", "Juros e Encargos da Dívida", "Amortização/Refinanciamento da Dívida".
-- `cod_elemento_despesa`, `elemento_despesa` — ex.: "Material de Consumo", "Serviços de Tecnologia da Informação e Comunicação - Pessoa Jurídica".
+- `cod_elemento_despesa`, `elemento_despesa` — ex.: "Material de Consumo", "Serviços de Tecnologia da Informação e Com" (cortado assim no original).
 - `cod_modalidade`, `modalidade` — ex.: "Aplicações Diretas", "Transferências a Municípios - Fundo a Fundo".
 
 Valores (R$, DECIMAL)
@@ -54,4 +54,5 @@ Valores (R$, DECIMAL)
 5. "Sem informação", "SEM EMENDA" e "Informação do autor não disponível" são **valores literais** da coluna.
 6. **Filtre nomes sem depender de acento nem de caixa:** `strip_accents(lower(orgao_superior)) LIKE '%saude%'`. Isso vale para qualquer coluna de texto.
 7. **Pergunta sem período:** use todo o período carregado e devolva também `min(mes)` e `max(mes)` no resultado para a resposta dizer o intervalo.
-8. Para rankings, use `ORDER BY ... DESC LIMIT n`; se a pergunta não disser n, use 10.
+8. **Nomes de órgão e de elemento de despesa vêm cortados em cerca de 45 caracteres** no arquivo original ("Ministério do Desenvolvimento e Assistência", "Serviços de Tecnologia da Informação e Com"). Filtre por um trecho com `LIKE`, nunca por igualdade com o nome completo.
+9. Para rankings, use `ORDER BY ... DESC LIMIT n`; se a pergunta não disser n, use 10.
