@@ -254,27 +254,27 @@ export default function Home() {
   const activeHeaderMood = headerMoodFor(state);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
       <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:h-16 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-16 sm:px-6">
           <button
             type="button"
             onClick={goHome}
-            className="flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 items-center gap-2 rounded-full py-1 pr-1.5 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2.5 sm:pr-2"
             aria-label={t.goHomeAria}
           >
-            <span className="flex items-center -space-x-2">
-              <Tuca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
-              <Onca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
+            <span className="flex shrink-0 items-center -space-x-2">
+              <Tuca size={30} mood={activeHeaderMood} className="ring-2 ring-background" />
+              <Onca size={30} mood={activeHeaderMood} className="ring-2 ring-background" />
             </span>
-            <span className="text-[15px] font-bold tracking-tight">{t.brand}</span>
+            <span className="truncate text-sm font-bold tracking-tight sm:text-[15px]">{t.brand}</span>
           </button>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <a
               href={REPO}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:text-sm"
+              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:gap-1.5 sm:px-2.5 sm:text-sm"
             >
               <span>{t.code}</span>
               <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -286,9 +286,9 @@ export default function Home() {
         </div>
       </header>
 
-      <main className={`flex flex-1 flex-col px-4 sm:px-6 ${state.kind === "idle" ? "justify-center py-6 sm:py-10" : "py-6 sm:py-10"}`}>
+      <main className={`flex flex-1 flex-col px-3 sm:px-6 ${state.kind === "idle" ? "justify-center py-4 sm:py-10" : "py-4 sm:py-10"}`}>
         {state.kind === "idle" ? (
-          <div className="mx-auto w-full max-w-2xl space-y-6 sm:space-y-7">
+          <div className="mx-auto w-full max-w-2xl space-y-5 sm:space-y-7">
             <section className="flex flex-col items-center text-center">
               {selected === "auto" ? (
                 <div className="flex items-end justify-center gap-1 sm:gap-3">
@@ -298,7 +298,7 @@ export default function Home() {
                     lookAt={heroLookAt}
                     onHoverChange={(h) => setHoveringMascot(h ? "tuca" : null)}
                     onPoke={() => openAgentChat("tuca")}
-                    className="h-32 w-32 sm:h-40 sm:w-40"
+                    className="h-28 w-28 sm:h-40 sm:w-40"
                   />
                   <Onca
                     size={152}
@@ -306,7 +306,7 @@ export default function Home() {
                     lookAt={heroLookAt}
                     onHoverChange={(h) => setHoveringMascot(h ? "onca" : null)}
                     onPoke={() => openAgentChat("onca")}
-                    className="h-32 w-32 sm:h-40 sm:w-40"
+                    className="h-28 w-28 sm:h-40 sm:w-40"
                   />
                 </div>
               ) : selected === "tuca" ? (
@@ -316,7 +316,7 @@ export default function Home() {
                   lookAt={heroLookAt}
                   onHoverChange={(h) => setHoveringMascot(h ? "tuca" : null)}
                   onPoke={(c, m) => handlePoke("tuca", c, m)}
-                  className="h-36 w-36 sm:h-44 sm:w-44"
+                  className="h-32 w-32 sm:h-44 sm:w-44"
                 />
               ) : (
                 <Onca
@@ -325,11 +325,11 @@ export default function Home() {
                   lookAt={heroLookAt}
                   onHoverChange={(h) => setHoveringMascot(h ? "onca" : null)}
                   onPoke={(c, m) => handlePoke("onca", c, m)}
-                  className="h-36 w-36 sm:h-44 sm:w-44"
+                  className="h-32 w-32 sm:h-44 sm:w-44"
                 />
               )}
 
-              <div className="relative mt-2">
+              <div className="relative mt-2 max-w-[92vw] sm:max-w-none">
                 <span
                   aria-hidden="true"
                   className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rotate-45 border-l border-t border-border/80 bg-card"
@@ -337,13 +337,13 @@ export default function Home() {
                 <p
                   key={speechKey}
                   aria-live="polite"
-                  className="tuca-bubble-in relative rounded-full border border-border/80 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground shadow-xs sm:text-sm"
+                  className="tuca-bubble-in relative rounded-2xl border border-border/80 bg-card px-3.5 py-1.5 text-xs leading-snug font-medium text-muted-foreground shadow-xs sm:rounded-full sm:px-4 sm:text-sm"
                 >
                   {speechText}
                 </p>
               </div>
 
-              <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-4xl">
+              <h1 className="mt-3 text-2xl font-bold tracking-tight sm:mt-4 sm:text-4xl">
                 {selected === "tuca"
                   ? t.heroTitleTuca
                   : selected === "onca"
@@ -366,7 +366,7 @@ export default function Home() {
                 lang={lang}
               />
 
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center text-[11px] text-muted-foreground sm:gap-x-3 sm:text-xs">
                 <span>{provenanceText}</span>
                 {examplesForTab.length > 0 && (
                   <>
@@ -384,13 +384,13 @@ export default function Home() {
               </div>
 
               {showExamples && examplesForTab.length > 0 && (
-                <div className="tuca-bubble-in grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+                <div className="tuca-bubble-in grid grid-cols-1 gap-2 pt-1.5 sm:grid-cols-2 sm:pt-2">
                   {examplesForTab.slice(0, 4).map(({ pergunta }) => (
                     <button
                       key={pergunta}
                       type="button"
                       onClick={() => submit(pergunta)}
-                      className="group flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/60 px-3.5 py-2.5 text-left text-xs leading-snug text-foreground/90 transition-all hover:border-border hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="group flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/60 px-3.5 py-2.5 text-left text-xs leading-snug text-foreground/90 transition-all hover:border-border hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99]"
                     >
                       <span>{pergunta}</span>
                       <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
@@ -415,10 +415,10 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="px-4 py-6 sm:px-6">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 border-t border-border/60 pt-5 text-center text-xs text-muted-foreground sm:flex-row sm:text-left">
+      <footer className="px-3 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 border-t border-border/60 pt-4 text-center text-[11px] leading-relaxed text-muted-foreground sm:flex-row sm:pt-5 sm:text-left sm:text-xs">
           <p>{t.footerText(meta?.baixado_em)}</p>
-          <a href={REPO} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
+          <a href={REPO} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 transition-colors hover:text-foreground">
             <span>GitHub</span>
             <ExternalLink className="size-3" aria-hidden="true" />
             <span className="sr-only">{t.opensNewTab}</span>
@@ -458,23 +458,29 @@ function LangToggle({ lang }: { lang: Lang }) {
 function AgentTabs({ selected, onChange, lang }: { selected: SelectedAgent; onChange: (v: SelectedAgent) => void; lang: Lang }) {
   const t = MESSAGES[lang];
   const base =
-    "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 sm:py-1";
   const active = "bg-card text-foreground shadow-xs ring-1 ring-border/80";
   const idle = "text-muted-foreground hover:text-foreground";
 
   return (
-    <div role="tablist" aria-label={t.chooseAgentAria} className="inline-flex items-center gap-1 rounded-full bg-secondary/80 p-1">
+    <div role="tablist" aria-label={t.chooseAgentAria} className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-secondary/80 p-1 sm:gap-1">
       <button type="button" role="tab" aria-selected={selected === "auto"} onClick={() => onChange("auto")} className={`${base} ${selected === "auto" ? active : idle}`}>
-        <Sparkles className="size-3" aria-hidden="true" />
+        <Sparkles className="size-3 shrink-0" aria-hidden="true" />
         <span>{t.tabAuto}</span>
       </button>
       <button type="button" role="tab" aria-selected={selected === "tuca"} onClick={() => onChange("tuca")} className={`${base} ${selected === "tuca" ? active : idle}`}>
         <Tuca size={18} />
-        <span>{t.tabTuca}</span>
+        <span>
+          {t.tabTuca}
+          <span className="hidden sm:inline">{t.tabTucaSuffix}</span>
+        </span>
       </button>
       <button type="button" role="tab" aria-selected={selected === "onca"} onClick={() => onChange("onca")} className={`${base} ${selected === "onca" ? active : idle}`}>
         <Onca size={18} />
-        <span>{t.tabPinta}</span>
+        <span>
+          {t.tabPinta}
+          <span className="hidden sm:inline">{t.tabPintaSuffix}</span>
+        </span>
       </button>
     </div>
   );
@@ -540,7 +546,7 @@ function QuestionForm({
         e.preventDefault();
         onSubmit(question);
       }}
-      className="flex items-center gap-2 rounded-2xl border border-border bg-card p-1.5 pl-4 shadow-[0_6px_28px_rgba(26,25,25,0.06)] transition-all focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/25 dark:shadow-[0_6px_28px_rgba(0,0,0,0.32)]"
+      className="flex items-center gap-2 rounded-2xl border border-border bg-card p-1.5 pl-3 shadow-[0_6px_28px_rgba(26,25,25,0.06)] transition-all focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/25 dark:shadow-[0_6px_28px_rgba(0,0,0,0.32)] sm:pl-4"
     >
       <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <label htmlFor="question-input" className="sr-only">{t.inputLabel}</label>
@@ -557,7 +563,7 @@ function QuestionForm({
         disabled={loading}
         placeholder={placeholder ?? t.placeholderTuca}
         autoComplete="off"
-        className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/75 sm:h-11 sm:text-[15px]"
+        className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/75 sm:h-11 sm:text-[15px]"
       />
       {question.length > 0 && (
         <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground/80 sm:inline">
@@ -568,7 +574,7 @@ function QuestionForm({
         type="submit"
         disabled={!canSubmit}
         aria-label={t.askButton}
-        className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-40 sm:h-11"
+        className="flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-40 sm:h-11 sm:w-auto sm:px-4"
       >
         {loading ? (
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -678,8 +684,8 @@ function ResultView({
         {state.kind === "answer" && <ResultCard key={state.id} question={state.question} answer={state.answer} lang={lang} />}
       </section>
 
-      <section className="space-y-3 pt-2">
-        <div className="flex justify-start">
+      <section className="space-y-3 pt-1 sm:pt-2">
+        <div className="flex justify-center sm:justify-start">
           <AgentTabs selected={selected} onChange={onSelectAgent} lang={lang} />
         </div>
         <QuestionForm onSubmit={onAsk} loading={loading} placeholder={t.placeholderFollowUp} lang={lang} />
@@ -705,14 +711,14 @@ function Notice({
 }) {
   const colors = tone === "warn" ? "border-amber-500/35 bg-amber-500/5 text-amber-800 dark:text-amber-300" : "border-red-500/35 bg-red-500/5 text-red-800 dark:text-red-300";
   return (
-    <div className={`space-y-4 rounded-2xl border p-5 sm:p-6 ${colors}`}>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+    <div className={`space-y-4 rounded-2xl border p-4 sm:p-6 ${colors}`}>
+      <div className="flex flex-row items-start gap-3 sm:items-center sm:gap-4">
         {agent === "onca" ? (
-          <Onca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+          <Onca size={84} mood="confused" className="h-14 w-14 shrink-0 sm:h-22 sm:w-22" />
         ) : (
-          <Tuca size={84} mood="confused" className="h-18 w-18 sm:h-22 sm:w-22" />
+          <Tuca size={84} mood="confused" className="h-14 w-14 shrink-0 sm:h-22 sm:w-22" />
         )}
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             {icon}
             <h2 className="text-sm font-semibold sm:text-base">{title}</h2>
@@ -763,9 +769,9 @@ function ResultCard({ question, answer, lang }: { question: string; answer: Answ
   const coverageNote = isOnca ? extractCoverageNote(answer, lang) : null;
 
   return (
-    <article className="space-y-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-7">
+    <article className="space-y-5 rounded-2xl border border-border bg-card p-4 shadow-xs sm:space-y-6 sm:p-7">
       <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
             {isOnca ? t.answeredByPinta : t.answeredByTuca}
@@ -779,13 +785,13 @@ function ResultCard({ question, answer, lang }: { question: string; answer: Answ
             </>
           )}
         </div>
-        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{question}</h2>
+        <h2 className="text-lg font-bold tracking-tight sm:text-2xl">{question}</h2>
       </div>
 
       {hero !== null && (
-        <div className="rounded-xl bg-secondary/55 px-5 py-4 sm:px-6 sm:py-5">
-          <div className="flex flex-col justify-between gap-1.5 sm:flex-row sm:items-baseline">
-            <div className="font-mono text-3xl font-bold tracking-tight sm:text-5xl">
+        <div className="rounded-xl bg-secondary/55 px-4 py-3.5 sm:px-6 sm:py-5">
+          <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-baseline sm:gap-1.5">
+            <div className="break-words font-mono text-3xl font-bold tracking-tight sm:text-5xl">
               {formatCompact(hero, heroUnit, lang)}
             </div>
             {heroUnit === "brl" && (
@@ -798,23 +804,23 @@ function ResultCard({ question, answer, lang }: { question: string; answer: Answ
       )}
 
       {coverageNote && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-xs leading-relaxed text-foreground sm:px-3.5">
           <Info className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <span>{coverageNote}</span>
         </div>
       )}
 
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="flex flex-row items-start gap-3 sm:items-center sm:gap-4">
         {isOnca ? (
-          <Onca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+          <Onca size={80} mood="eureka" className="h-14 w-14 shrink-0 sm:h-20 sm:w-20" />
         ) : (
-          <Tuca size={80} mood="eureka" className="h-16 w-16 sm:h-20 sm:w-20" />
+          <Tuca size={80} mood="eureka" className="h-14 w-14 shrink-0 sm:h-20 sm:w-20" />
         )}
-        <p className="text-base leading-relaxed sm:text-[17px]">{answer.text}</p>
+        <p className="min-w-0 text-[15px] leading-relaxed sm:text-[17px]">{answer.text}</p>
       </div>
 
       {hasData && (
-        <div className="space-y-3 border-t border-border/60 pt-5">
+        <div className="space-y-3 border-t border-border/60 pt-4 sm:pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">
               {answer.rows.length} {answer.rows.length === 1 ? t.rowSingular : t.rowPlural}
@@ -860,12 +866,12 @@ function ViewButton({ active, onClick, icon, label }: { active: boolean; onClick
 function DataTable({ answer, caption, lang }: { answer: Answer; caption: string; lang: Lang }) {
   return (
     <div className="max-h-96 overflow-auto rounded-xl border border-border/70">
-      <table className="w-full text-sm">
+      <table className="w-full text-xs sm:text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="bg-muted/70">
             {answer.columns.map((c) => (
-              <th key={c} scope="col" className="sticky top-0 bg-muted/95 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur-xs">
+              <th key={c} scope="col" className="sticky top-0 whitespace-nowrap bg-muted/95 px-2.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur-xs sm:px-3 sm:text-[11px]">
                 {c}
               </th>
             ))}
@@ -875,7 +881,7 @@ function DataTable({ answer, caption, lang }: { answer: Answer; caption: string;
           {answer.rows.map((r, i) => (
             <tr key={i} className="border-t border-border/60 transition-colors hover:bg-muted/35">
               {r.map((v, j) => (
-                <td key={j} className={`px-3 py-2 ${typeof v === "number" ? "text-right font-mono text-xs tabular-nums" : ""}`}>
+                <td key={j} className={`px-2.5 py-2 sm:px-3 ${typeof v === "number" ? "whitespace-nowrap text-right font-mono text-xs tabular-nums" : "max-w-[13rem] sm:max-w-none"}`}>
                   {cell(v, answer.columns[j], answer.sql, lang)}
                 </td>
               ))}

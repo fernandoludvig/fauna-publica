@@ -11,23 +11,23 @@ export function BarChart({ rows, label, unit = "brl", lang = "pt" }: { rows: Row
   const max = Math.max(...values.map((v) => Math.abs(v)), 1);
   const [hover, setHover] = useState<number | null>(null);
   return (
-    <figure aria-label={label} className="space-y-1.5">
+    <figure aria-label={label} className="space-y-2.5 sm:space-y-1.5">
       {rows.map((r, i) => {
         const v = values[i];
         return (
           <div
             key={i}
-            className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm sm:grid-cols-[minmax(0,14rem)_1fr]"
+            className="flex flex-col gap-1 text-sm sm:grid sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-center sm:gap-3"
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
             title={`${r[0]}: ${formatFull(v, unit, lang)}`}
           >
-            <span className="truncate text-muted-foreground" title={String(r[0])}>{String(r[0])}</span>
+            <span className="truncate text-xs text-muted-foreground sm:text-sm" title={String(r[0])}>{String(r[0])}</span>
             <div className="flex items-center gap-2">
               <div
-                className="h-5 rounded-r transition-opacity duration-150"
+                className="h-4.5 rounded-r transition-opacity duration-150 sm:h-5"
                 style={{
-                  width: `${Math.max((Math.abs(v) / max) * 80, 0.5)}%`, // 80%: room for the value label
+                  width: `${Math.max((Math.abs(v) / max) * 78, 1.5)}%`,
                   background: "var(--series)",
                   opacity: hover === null || hover === i ? 1 : 0.45,
                   borderTopRightRadius: 6,
@@ -53,18 +53,27 @@ export function LineChart({ rows, label, unit = "brl", lang = "pt" }: { rows: Ro
   const ticks = [min, (min + max) / 2, max];
   const [hover, setHover] = useState<number | null>(null);
   const path = values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ");
-  const every = Math.ceil(rows.length / 8);
+  const every = Math.ceil(rows.length / 6);
 
-  function onMove(e: React.MouseEvent<SVGSVGElement>) {
-    const box = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - box.left) / box.width) * W;
+  function updateFromClientX(el: SVGSVGElement, clientX: number) {
+    const box = el.getBoundingClientRect();
+    const px = ((clientX - box.left) / box.width) * W;
     const i = Math.round(((px - L) / (W - L - R)) * (rows.length - 1));
     setHover(Math.min(Math.max(i, 0), rows.length - 1));
   }
 
   return (
     <figure aria-label={label} className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full touch-pan-y"
+        onMouseMove={(e) => updateFromClientX(e.currentTarget, e.clientX)}
+        onMouseLeave={() => setHover(null)}
+        onTouchStart={(e) => e.touches[0] && updateFromClientX(e.currentTarget, e.touches[0].clientX)}
+        onTouchMove={(e) => e.touches[0] && updateFromClientX(e.currentTarget, e.touches[0].clientX)}
+        onTouchEnd={() => setHover(null)}
+        role="img"
+      >
         {ticks.map((t, i) => (
           <g key={i}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
@@ -88,7 +97,7 @@ export function LineChart({ rows, label, unit = "brl", lang = "pt" }: { rows: Ro
       {hover !== null && (
         <div
           className="pointer-events-none absolute top-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-sm"
-          style={{ left: `${(x(hover) / W) * 100}%`, transform: "translateX(-50%)" }}
+          style={{ left: `clamp(3.75rem, ${(x(hover) / W) * 100}%, calc(100% - 3.75rem))`, transform: "translateX(-50%)" }}
         >
           <div className="text-muted-foreground">{fmtX(rows[hover][0], lang)}</div>
           <div className="font-mono font-medium tabular-nums">{formatFull(values[hover], unit, lang)}</div>
