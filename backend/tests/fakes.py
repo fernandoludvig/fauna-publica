@@ -2,12 +2,22 @@ from pergunte.llm import Usage
 
 
 class FakeLLM:
-    def __init__(self, in_scope=True, sqls=(), answer_text="R$ 10,00 pagos (valor pago, nov/2024).", cost=0.001, answers_question=True):
+    def __init__(
+        self,
+        in_scope=True,
+        sqls=(),
+        answer_text="R$ 10,00 pagos (valor pago, nov/2024).",
+        cost=0.001,
+        answers_question=True,
+        route_to="tuca",
+    ):
         self.in_scope = in_scope
         self.sqls = list(sqls)
         self.answer_text = answer_text
         self.cost = cost
         self.answers_question = answers_question
+        self.route_to = route_to
+        self.route_calls: list[str] = []
         self.generate_calls: list[list[tuple[str, str]]] = []
         self.answer_calls: list[tuple[str, str, object]] = []
         self.schemas: list[str] = []
@@ -15,6 +25,10 @@ class FakeLLM:
         self.classify_prompts: list[str] = []
         self.generate_prompts: list[str] = []
         self.answer_prompts: list[str] = []
+
+    def route(self, question):
+        self.route_calls.append(question)
+        return self.route_to, Usage(cost_usd=self.cost)
 
     def classify(self, question, prompt=""):
         self.classify_prompts.append(prompt)

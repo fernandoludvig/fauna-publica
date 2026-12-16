@@ -107,3 +107,21 @@ def test_classify_accepts_custom_prompt():
     ClaudeLLM(client=client).classify("q", prompt="PROMPT_PERSONALIZADO")
     assert client.messages.calls[0]["system"] == [{"type": "text", "text": "PROMPT_PERSONALIZADO"}]
 
+
+def test_route_returns_agent_and_uses_max_tokens():
+    from pergunte.llm import MAX_TOKENS, ClaudeLLM, _Route
+
+    client = _client(_Route(agente="onca"))
+    agente, usage = ClaudeLLM(client=client).route("Quantas obras paradas no MA?")
+    assert agente == "onca"
+    assert usage.cost_usd > 0
+    assert client.messages.calls[0]["max_tokens"] == MAX_TOKENS["route"]
+
+
+def test_estimate_covers_router_call():
+    from pergunte.llm import MAX_TOKENS
+
+    worst_output = MAX_TOKENS["route"] + MAX_TOKENS["classify"] + 3 * MAX_TOKENS["generate"] + MAX_TOKENS["answer"]
+    assert estimate_question_usd("claude-haiku-5-5") >= cost_usd("claude-haiku-5-5", Usage(output_tokens=worst_output))
+
+

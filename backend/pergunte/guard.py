@@ -139,14 +139,15 @@ class AnswerCache(_Store):
         super().__init__(path, now, tz)
         self.namespace = namespace
 
-    def _key(self, question: str) -> str:
-        return f"{self.namespace}|{normalize_question(question)}"
+    def _key(self, question: str, agente: str = "") -> str:
+        prefix = f"{self.namespace}|{agente}" if agente else self.namespace
+        return f"{prefix}|{normalize_question(question)}"
 
-    def get(self, question: str) -> dict | None:
+    def get(self, question: str, agente: str = "") -> dict | None:
         with self._conn() as c:
-            row = c.execute("SELECT result FROM answers WHERE key = ?", (self._key(question),)).fetchone()
+            row = c.execute("SELECT result FROM answers WHERE key = ?", (self._key(question, agente),)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def put(self, question: str, result: dict) -> None:
+    def put(self, question: str, result: dict, agente: str = "") -> None:
         with self._write() as c:
-            c.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (self._key(question), json.dumps(result, ensure_ascii=False)))
+            c.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (self._key(question, agente), json.dumps(result, ensure_ascii=False)))

@@ -1,4 +1,4 @@
-"""HTTP API. Order on every question: validate → cache → visitor quota → budget → agent.
+"""HTTP API. Order on every question: validate → cache → visitor quota → budget → router/agent.
 
     uvicorn pergunte.api:app   (reads DB_PATH, GUARD_PATH, DAILY_CAP_USD, MODEL from the environment)
 """
@@ -6,6 +6,7 @@
 import os
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 import duckdb
 from fastapi import FastAPI, Request
@@ -14,24 +15,21 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from pergunte import tracing
+from pergunte.agents import AGENTS, TUCA_EXAMPLES
 from pergunte.graph import AskResult, ask, build_graph
 from pergunte.guard import AnswerCache, Budget, RateLimiter
 
 MAX_QUESTION_CHARS = 300
-EXAMPLES = [
-    {"categoria": "Ranking de órgãos", "pergunta": "Quais os 5 órgãos que mais pagaram em 2024?"},
-    {"categoria": "Evolução mensal", "pergunta": "Quanto o Ministério da Saúde pagou em cada mês de 2025?"},
-    {"categoria": "Total geral", "pergunta": "Quanto o governo federal pagou em 2024?"},
-    {"categoria": "Emendas por estado", "pergunta": "Quais as 3 UFs com maior valor pago em emendas parlamentares em 2024?"},
-    {"categoria": "Tecnologia da informação", "pergunta": "Quanto foi pago com serviços de tecnologia da informação em 2024?"},
-    {"categoria": "Educação", "pergunta": "Quanto o Ministério da Educação pagou em cada mês de 2026?"},
-    {"categoria": "Série anual", "pergunta": "Quanto o governo federal pagou em cada ano?"},
-    {"categoria": "Fora do escopo", "pergunta": "Qual o salário do presidente do Senado?"},
-]
+EXAMPLES = TUCA_EXAMPLES
+FORA_TEXT = (
+    "Esse dado não está nas bases da Fauna Pública. Aqui você pode perguntar ao Tuca sobre "
+    "despesas do orçamento federal (2023 em diante) ou à Onça sobre obras públicas federais (Obrasgov)."
+)
 
 
 class Question(BaseModel):
     question: str
+    agente: Literal["tuca", "onca"] | None = None
 
 
 def _safe(fn, *args, default=None, **kwargs):
@@ -51,19 +49,50 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _meta(db_path: Path) -> dict:
+def _existing_tables(con: duckdb.DuckDBPyConnection) -> set[str]:
+    return {r[0].lower() for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+
+
+def _meta(db_path: Path) -> tuple[dict, set[str]]:
     con = duckdb.connect(str(db_path), read_only=True)
     try:
+        tables = _existing_tables(con)
         inicio, fim, registros = con.execute("SELECT min(mes), max(mes), count(*) FROM despesas").fetchone()
         (baixado,) = con.execute("SELECT max(baixado_em) FROM carga").fetchone()
+
+        tuca_periodo = {"inicio": inicio.strftime("%Y-%m"), "fim": fim.strftime("%Y-%m")}
+        agentes: dict[str, dict] = {
+            "tuca": {
+                "nome": AGENTS["tuca"].nome,
+                "periodo": tuca_periodo,
+                "registros": registros,
+                "exemplos": AGENTS["tuca"].exemplos,
+            }
+        }
+        available = {"tuca"}
+
+        if {"obras", "obras_carga"} <= tables:
+            (n_obras,) = con.execute("SELECT count(*) FROM obras").fetchone()
+            (atualizado,) = con.execute("SELECT max(atualizado_em) FROM obras_carga").fetchone()
+            onca_data = atualizado.strftime("%Y-%m-%d") if atualizado else ""
+            agentes["onca"] = {
+                "nome": AGENTS["onca"].nome,
+                "periodo": {"atualizado_em": onca_data},
+                "registros": n_obras,
+                "exemplos": AGENTS["onca"].exemplos,
+            }
+            available.add("onca")
     finally:
         con.close()
-    return {
+
+    meta = {
         "baixado_em": baixado.strftime("%d/%m/%Y"),
-        "periodo": {"inicio": inicio.strftime("%Y-%m"), "fim": fim.strftime("%Y-%m")},
+        "periodo": tuca_periodo,
         "registros": registros,
         "exemplos": EXAMPLES,
+        "agentes": agentes,
     }
+    return meta, available
 
 
 def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = None, cap_usd: float | None = None,
@@ -87,14 +116,16 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
     if per_ip_per_day is None:
         per_ip_per_day = int(os.environ.get("PER_IP_PER_DAY", "20"))
 
-    app = FastAPI(title="Pergunte ao Orçamento")
+    app = FastAPI(title="Fauna Pública")
     origins = [o for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3200").split(",") if o]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["content-type"])
     app.state.budget = Budget(guard_path, cap_usd=cap)
     app.state.limiter = RateLimiter(guard_path, per_ip_per_day=per_ip_per_day)
-    meta = _meta(db_path)
-    app.state.cache = AnswerCache(guard_path, namespace=f"{meta['periodo']['inicio']}..{meta['periodo']['fim']}")
-    graph = build_graph(llm, db_path, max_attempts=max_attempts)
+    meta, available = _meta(db_path)
+    onca_stamp = meta["agentes"].get("onca", {}).get("periodo", {}).get("atualizado_em", "")
+    ns = f"{meta['periodo']['inicio']}..{meta['periodo']['fim']}" + (f"|onca:{onca_stamp}" if onca_stamp else "")
+    app.state.cache = AnswerCache(guard_path, namespace=ns)
+    graphs = {key: build_graph(llm, db_path, agent=AGENTS[key], max_attempts=max_attempts) for key in available}
 
     @app.get("/api/meta")
     def get_meta():
@@ -105,7 +136,8 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
         question = body.question.strip()
         if not question or len(question) > MAX_QUESTION_CHARS:
             return JSONResponse({"error": "pergunta_invalida", "max_chars": MAX_QUESTION_CHARS}, status_code=400)
-        cached = app.state.cache.get(question)
+        cache_agent = body.agente or ""
+        cached = app.state.cache.get(question, agente=cache_agent)
         if cached is not None:
             return {**cached, "cached": True}
         if not app.state.limiter.allow(_client_ip(request)):
@@ -115,18 +147,39 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
             return JSONResponse({"error": "teto_diario"}, status_code=503)
 
         trace_id, callbacks = _safe(tracing.new_trace, default=(None, []))
+        chosen: str = body.agente or "tuca"
+        route_cost = 0.0
         try:
-            result = ask(graph, question, callbacks=callbacks)
+            if body.agente is None:
+                chosen, route_usage = llm.route(question)
+                route_cost = route_usage.cost_usd
+            if chosen == "fora":
+                result = AskResult("out_of_scope", FORA_TEXT, None, 0, [], [], False, None, route_cost)
+            elif chosen not in graphs:
+                result = AskResult(
+                    "failed",
+                    f"O agente {chosen} ainda não está carregado nesta base.",
+                    None,
+                    0,
+                    [],
+                    [],
+                    False,
+                    None,
+                    route_cost,
+                )
+            else:
+                result = ask(graphs[chosen], question, callbacks=callbacks)
+                result.cost_usd += route_cost
             app.state.budget.settle(reservation, result.cost_usd)
         except Exception:
             # the real cost is unknown after a model or API error: charge the reservation
             app.state.budget.settle(reservation, estimate_usd)
             result = AskResult("failed", "Não consegui responder agora. Tente de novo em instantes.", None, 0, [], [], False, None, estimate_usd)
         _safe(tracing.score, trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
-        payload = asdict(result)
+        payload = {**asdict(result), "agente": chosen}
         answered = result.status == "ok" and result.answers_question and bool(result.rows)
         if result.status == "out_of_scope" or answered:  # an empty or substituted result may be a bad query: retry it next time
-            app.state.cache.put(question, payload)
+            app.state.cache.put(question, payload, agente=cache_agent)
         return {**payload, "cached": False}
 
     return app

@@ -3,12 +3,14 @@ and the Claude implementation with cost accounting."""
 
 import json
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
 from pergunte import prompts
 from pergunte.sqlguard import QueryResult
+
+RouteChoice = Literal["tuca", "onca", "fora"]
 
 
 @dataclass
@@ -21,6 +23,8 @@ class Usage:
 
 
 class LLM(Protocol):
+    def route(self, question: str) -> tuple[RouteChoice, Usage]: ...
+
     def classify(self, question: str, prompt: str = prompts.CLASSIFY) -> tuple[bool, str, Usage]: ...
 
     def generate_sql(self, question: str, schema: str, previous: list[tuple[str, str]]) -> tuple[str, Usage]: ...
@@ -51,19 +55,23 @@ def cost_usd(model: str, usage: Usage) -> float:
 
 
 # Output ceilings per call (thinking included). The reservation below is derived from these.
-MAX_TOKENS = {"classify": 1_000, "generate": 4_000, "answer": 2_000}
+MAX_TOKENS = {"route": 500, "classify": 1_000, "generate": 4_000, "answer": 2_000}
 # Input upper bounds per call, uncached: prompt + dictionary (~3k) + earlier attempts / 50 result rows.
-MAX_INPUT = {"classify": 1_500, "generate": 12_000, "answer": 8_000}
+MAX_INPUT = {"route": 1_200, "classify": 1_500, "generate": 12_000, "answer": 8_000}
 SQL_ATTEMPTS = 3
 
 
 def estimate_question_usd(model: str) -> float:
-    """Worst case reserved against the daily cap: every call hits its max_tokens, 3 SQL attempts."""
-    calls = {"classify": 1, "generate": SQL_ATTEMPTS, "answer": 1}
+    """Worst case reserved against the daily cap: router + classify + 3 SQL attempts + answer."""
+    calls = {"route": 1, "classify": 1, "generate": SQL_ATTEMPTS, "answer": 1}
     return cost_usd(model, Usage(
         input_tokens=sum(MAX_INPUT[k] * n for k, n in calls.items()),
         output_tokens=sum(MAX_TOKENS[k] * n for k, n in calls.items()),
     ))
+
+
+class _Route(BaseModel):
+    agente: RouteChoice
 
 
 class _Scope(BaseModel):
@@ -114,6 +122,15 @@ class ClaudeLLM:
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
             raise LLMRefused(f"model returned no usable output (stop_reason={resp.stop_reason})")
         return resp.parsed_output, usage
+
+    def route(self, question: str) -> tuple[RouteChoice, Usage]:
+        out, usage = self._call(
+            [{"type": "text", "text": prompts.ROUTE}],
+            f"<pergunta>{question}</pergunta>",
+            _Route,
+            max_tokens=MAX_TOKENS["route"],
+        )
+        return out.agente, usage
 
     def classify(self, question: str, prompt: str = prompts.CLASSIFY) -> tuple[bool, str, Usage]:
         out, usage = self._call(
