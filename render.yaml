@@ -21,7 +21,7 @@ services:
       - key: IP_HASH_SALT
         generateValue: true
       - key: ALLOWED_ORIGINS
-        value: https://pergunte-ao-orcamento.vercel.app
+        value: https://fauna-publica.vercel.app,https://pergunte-ao-orcamento.vercel.app
       - key: TRUST_PROXY
         value: "1"
       - key: DAILY_CAP_USD
