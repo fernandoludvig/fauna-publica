@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  AlertCircle, ArrowLeft, ArrowUpRight, BarChart3, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Cpu,
+  Database, DollarSign, ExternalLink, HelpCircle, Info, Loader2, Search, ShieldCheck, Sparkles, Table as TableIcon,
+  Terminal, TrendingUp, Zap,
+} from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
 import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const REPO = "https://github.com/fernandoludvig/pergunte-ao-orcamento";
 const MAX_CHARS = 300;
+const MAX_ATTEMPTS = 3;
 
 type Answer = {
   status: "ok" | "out_of_scope" | "failed";
@@ -21,13 +28,18 @@ type Answer = {
   answers_question: boolean;
 };
 
-type Meta = { baixado_em: string; periodo: { inicio: string; fim: string }; exemplos: string[] };
+type Meta = {
+  baixado_em: string;
+  periodo: { inicio: string; fim: string };
+  registros: number;
+  exemplos: { categoria: string; pergunta: string }[];
+};
 
 type State =
   | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "answer"; answer: Answer; id: number }
-  | { kind: "error"; message: string };
+  | { kind: "loading"; question: string }
+  | { kind: "answer"; question: string; answer: Answer; id: number }
+  | { kind: "error"; question: string; message: string };
 
 const ERRORS: Record<string, string> = {
   limite_diario_visitante: "Você chegou ao limite de perguntas de hoje. Volte amanhã.",
@@ -35,8 +47,10 @@ const ERRORS: Record<string, string> = {
   pergunta_invalida: `Escreva uma pergunta de até ${MAX_CHARS} caracteres.`,
 };
 
+const mes = (v: string) => v.replace("-", "/");
+const milhoes = (n: number) => `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} milhões`;
+
 export default function Home() {
-  const [question, setQuestion] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const [meta, setMeta] = useState<Meta | null>(null);
 
@@ -45,140 +59,360 @@ export default function Home() {
   }, []);
 
   async function submit(q: string) {
-    const text = q.trim();
-    if (!text) return;
-    setQuestion(text);
-    setState({ kind: "loading" });
+    const question = q.trim();
+    if (!question) return;
+    setState({ kind: "loading", question });
+    window.scrollTo({ top: 0 });
     try {
       const r = await fetch(`${API}/api/ask`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: text }),
+        body: JSON.stringify({ question }),
       });
       const body = await r.json();
       if (!r.ok) {
-        setState({ kind: "error", message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo." });
+        setState({ kind: "error", question, message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo." });
         return;
       }
-      setState({ kind: "answer", answer: body, id: Date.now() });
+      setState({ kind: "answer", question, answer: body, id: Date.now() });
     } catch {
-      setState({ kind: "error", message: "Não consegui falar com o servidor. Tente de novo em instantes." });
+      setState({ kind: "error", question, message: "Não consegui falar com o servidor. Tente de novo em instantes." });
     }
   }
 
-  const periodo = meta ? `${meta.periodo.inicio.replace("-", "/")} a ${meta.periodo.fim.replace("-", "/")}` : "2023 em diante";
+  const periodo = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
+  const loading = state.kind === "loading";
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col px-5 py-10">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Pergunte ao Orçamento</h1>
-        <p className="mt-2 muted">Gastos do governo federal, mês a mês, de {periodo}. Pergunte em português e veja de onde veio a resposta.</p>
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+          <button type="button" onClick={() => setState({ kind: "idle" })} className="flex items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Ir para a página inicial">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+              <Database className="size-[18px]" aria-hidden="true" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-base font-bold leading-tight tracking-tight">Pergunte ao Orçamento</span>
+              <span className="text-[11px] font-medium leading-none text-muted-foreground">Gastos federais em linguagem natural</span>
+            </div>
+          </button>
+          <a href={REPO} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+            <span>Código</span>
+            <ExternalLink className="size-3.5" aria-hidden="true" />
+            <span className="sr-only">(abre em nova aba)</span>
+          </a>
+        </div>
       </header>
 
-      <form
-        className="mt-8 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(question);
-        }}
-      >
-        <label htmlFor="q" className="sr-only">Sua pergunta</label>
-        <input
-          id="q"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          maxLength={MAX_CHARS}
-          placeholder="Quanto o Ministério da Saúde pagou em 2024?"
-          className="card min-w-0 flex-1 px-4 py-3 text-base outline-none focus:ring-2"
-          style={{ ["--tw-ring-color" as string]: "var(--accent)" }}
-        />
-        <button
-          type="submit"
-          disabled={state.kind === "loading" || !question.trim()}
-          className="rounded-xl px-5 py-3 font-medium text-white disabled:opacity-50"
-          style={{ background: "var(--accent)" }}
-        >
-          {state.kind === "loading" ? "Pensando…" : "Perguntar"}
-        </button>
-      </form>
+      <main className="flex-1 px-4 py-8 sm:px-6 sm:py-12">
+        <div className="mx-auto w-full max-w-4xl space-y-8 sm:space-y-10">
+          {state.kind === "idle" ? (
+            <>
+              <section className="space-y-4 pt-2 text-center sm:pt-4">
+                <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-secondary/80 px-3.5 py-1 text-xs font-medium">
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  <span>Agente text-to-SQL sobre {meta ? milhoes(meta.registros) : "milhões"} de despesas federais</span>
+                </div>
+                <h1 className="mx-auto max-w-2xl text-3xl font-extrabold leading-[1.15] tracking-tight sm:text-5xl">
+                  Pergunte ao Orçamento em linguagem natural
+                </h1>
+                <p className="mx-auto max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  Receba o número, uma frase explicando, o gráfico e a trilha técnica: o SQL que rodou, quantas tentativas levou e quanto custou. Tudo a partir dos dados abertos do Portal da Transparência.
+                </p>
+              </section>
 
-      {meta && (
-        <div className="mt-4 flex flex-wrap gap-2" aria-label="Perguntas de exemplo">
-          {meta.exemplos.map((ex) => (
-            <button key={ex} type="button" onClick={() => submit(ex)} className="card px-3 py-1.5 text-sm muted hover:opacity-80">
-              {ex}
-            </button>
-          ))}
+              <section className="space-y-3 rounded-2xl border border-border bg-card/90 p-4 shadow-md sm:p-6">
+                <div className="flex items-center justify-between px-1">
+                  <label htmlFor="question-input" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Cpu className="size-3.5" aria-hidden="true" />
+                    <span>Sua pergunta sobre o orçamento federal</span>
+                  </label>
+                  <span className="hidden text-[11px] text-muted-foreground sm:inline">Dados de {periodo}</span>
+                </div>
+                <QuestionForm onSubmit={submit} loading={loading} />
+              </section>
+
+              {meta && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Exemplos prontos para testar</h2>
+                    <span className="text-[11px] text-muted-foreground">Clique para perguntar</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {meta.exemplos.map(({ categoria, pergunta }) => (
+                      <button key={pergunta} type="button" onClick={() => submit(pergunta)} className="group flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-card/80 p-3.5 text-left transition-all hover:border-primary/50 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <div className="space-y-1 pr-2">
+                          <span className="inline-block rounded-md bg-secondary px-1.5 text-[10px] leading-4 text-muted-foreground">{categoria}</span>
+                          <p className="text-xs font-medium leading-snug sm:text-sm">{pergunta}</p>
+                        </div>
+                        <ArrowUpRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-3">
+                <Feature icon={<Database className="size-4" aria-hidden="true" />} title="DuckDB">
+                  {meta ? `${meta.registros.toLocaleString("pt-BR")} registros` : "Milhões de registros"} de execução da despesa (empenhado, liquidado e pago), de {periodo}.
+                </Feature>
+                <Feature icon={<ShieldCheck className="size-4" aria-hidden="true" />} title="SQL gate">
+                  O SQL do modelo é validado em código: só um SELECT de leitura, sem acesso a arquivos ou rede, até 1.000 linhas.
+                </Feature>
+                <Feature icon={<TrendingUp className="size-4" aria-hidden="true" />} title="Trilha transparente">
+                  Cada resposta mostra a consulta exata, o número de tentativas e o custo em dólares.
+                </Feature>
+              </section>
+            </>
+          ) : (
+            <ResultView state={state} onBack={() => setState({ kind: "idle" })} onAsk={submit} loading={loading} />
+          )}
         </div>
-      )}
+      </main>
 
-      <section className="mt-8 flex-1" aria-live="polite">
-        {state.kind === "loading" && <p className="muted">Escrevendo a consulta e conferindo os números…</p>}
-        {state.kind === "error" && <div className="card p-5">{state.message}</div>}
-        {state.kind === "answer" && <AnswerCard key={state.id} answer={state.answer} />}
-      </section>
-
-      <footer className="mt-12 border-t pt-5 text-sm muted" style={{ borderColor: "var(--border)" }}>
-        Dados abertos do Portal da Transparência (CGU), baixados em {meta?.baixado_em ?? "—"}. Projeto independente, sem vínculo oficial.
+      <footer className="border-t border-border/80 bg-muted/40 px-4 py-8 sm:px-6">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 text-xs text-muted-foreground sm:flex-row">
+          <span className="text-center sm:text-left">
+            Dados abertos do Portal da Transparência (CGU), baixados em {meta?.baixado_em ?? "—"}. Projeto independente, sem vínculo oficial.
+          </span>
+          <a href={REPO} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 hover:text-foreground">
+            <span>Repositório</span>
+            <ExternalLink className="size-3" aria-hidden="true" />
+            <span className="sr-only">(abre em nova aba)</span>
+          </a>
+        </div>
       </footer>
-    </main>
-  );
-}
-
-function AnswerCard({ answer }: { answer: Answer }) {
-  const [showTable, setShowTable] = useState(answer.chart === "table");
-  if (answer.status === "out_of_scope") {
-    return <div className="card p-5">{answer.text}</div>;
-  }
-  if (answer.status === "failed") {
-    return (
-      <div className="card p-5">
-        <p>{answer.text}</p>
-        <HowIGotHere answer={answer} />
-      </div>
-    );
-  }
-  const single = answer.chart === "number";
-  // the value column: the first numeric one (a label like "Ministério da Saúde" may come first)
-  const heroIndex = single ? answer.rows[0].findIndex((v) => typeof v === "number") : -1;
-  return (
-    <div className="card space-y-5 p-5">
-      {single && heroIndex >= 0 && (
-        <p className="text-4xl font-semibold tabular-nums" title={fullBRL(answer.rows[0][heroIndex] as number)}>
-          {isMoneyColumn(answer.columns[heroIndex]) ? compactBRL(answer.rows[0][heroIndex] as number) : String(answer.rows[0][heroIndex])}
-        </p>
-      )}
-      <p className="text-lg leading-relaxed">{answer.text}</p>
-      {answer.truncated && <p className="text-sm muted">Mostrando as primeiras 1.000 linhas.</p>}
-      {!showTable && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} />}
-      {!showTable && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} />}
-      {showTable && <DataTable answer={answer} />}
-      {!single && answer.chart !== "table" && (
-        <button type="button" className="text-sm underline muted" onClick={() => setShowTable(!showTable)}>
-          {showTable ? "Ver gráfico" : "Ver tabela"}
-        </button>
-      )}
-      <HowIGotHere answer={answer} />
     </div>
   );
 }
 
-function DataTable({ answer }: { answer: Answer }) {
+function Feature({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <div className="max-h-96 overflow-auto">
+    <div className="space-y-1.5 rounded-xl border border-border/70 bg-card/60 p-4">
+      <div className="flex items-center gap-2">
+        {icon}
+        <h3 className="text-xs font-semibold uppercase tracking-wider">{title}</h3>
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+function QuestionForm({ onSubmit, loading, placeholder = "Ex.: Quanto o Ministério da Saúde pagou em 2024?" }: { onSubmit: (q: string) => void; loading: boolean; placeholder?: string }) {
+  const [question, setQuestion] = useState("");
+  return (
+    <form
+      className="flex flex-col items-stretch gap-2.5 sm:flex-row"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(question);
+      }}
+    >
+      <div className="relative flex-1">
+        <label htmlFor="question-input" className="sr-only">Pergunta sobre o orçamento e os gastos federais</label>
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <input
+          id="question-input"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          maxLength={MAX_CHARS}
+          disabled={loading}
+          placeholder={placeholder}
+          autoComplete="off"
+          className="h-12 w-full rounded-xl border border-border bg-card pl-10 pr-16 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-base"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground">
+          {question.length}/{MAX_CHARS}
+        </span>
+      </div>
+      <button type="submit" disabled={loading || !question.trim()} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 font-medium text-primary-foreground shadow-sm transition-all active:scale-[0.99] disabled:opacity-50">
+        {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}
+        <span>{loading ? "Calculando…" : "Perguntar"}</span>
+      </button>
+    </form>
+  );
+}
+
+function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, { kind: "idle" }>; onBack: () => void; onAsk: (q: string) => void; loading: boolean }) {
+  return (
+    <div className="space-y-6">
+      <button type="button" onClick={onBack} className="-ml-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        <span>Voltar ao início</span>
+      </button>
+
+      <section aria-live="polite">
+        {state.kind === "loading" && (
+          <div className="space-y-4 rounded-2xl border border-border bg-card p-12 text-center shadow-sm">
+            <Loader2 className="mx-auto size-8 animate-spin" aria-hidden="true" />
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold">{state.question}</h2>
+              <p className="text-xs text-muted-foreground">Escrevendo a consulta, validando e conferindo os números…</p>
+            </div>
+          </div>
+        )}
+        {state.kind === "error" && (
+          <Notice tone="error" icon={<AlertCircle className="size-5" aria-hidden="true" />} title={state.question}>
+            {state.message}
+          </Notice>
+        )}
+        {state.kind === "answer" && <ResultCard key={state.id} question={state.question} answer={state.answer} />}
+      </section>
+
+      <section className="space-y-3 rounded-xl border border-border/80 bg-muted/40 p-4 sm:p-5">
+        <div className="flex items-center gap-2">
+          <Sparkles className="size-4" aria-hidden="true" />
+          <h2 className="text-sm font-semibold">Faça outra pergunta sobre o orçamento</h2>
+        </div>
+        <QuestionForm onSubmit={onAsk} loading={loading} placeholder="Ex.: Quanto o governo federal pagou em investimentos em 2024?" />
+      </section>
+    </div>
+  );
+}
+
+function Notice({ tone, icon, title, children, footer }: { tone: "warn" | "error"; icon: React.ReactNode; title: string; children: React.ReactNode; footer?: React.ReactNode }) {
+  const colors = tone === "warn" ? "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400" : "border-red-500/40 bg-red-500/5 text-red-700 dark:text-red-400";
+  return (
+    <div className={`space-y-4 rounded-2xl border p-5 shadow-sm sm:p-6 ${colors}`}>
+      <div className="flex items-center gap-2">
+        {icon}
+        <h2 className="text-base font-semibold">{title}</h2>
+      </div>
+      <p className="text-sm leading-relaxed text-foreground">{children}</p>
+      {footer}
+    </div>
+  );
+}
+
+function ResultCard({ question, answer }: { question: string; answer: Answer }) {
+  const [view, setView] = useState<"chart" | "table">(answer.chart === "table" ? "table" : "chart");
+
+  if (answer.status === "out_of_scope") {
+    return (
+      <Notice tone="warn" icon={<HelpCircle className="size-5" aria-hidden="true" />} title="Pergunta fora do que esta base cobre" footer={<TechnicalTrail answer={answer} />}>
+        {answer.text}
+      </Notice>
+    );
+  }
+  if (answer.status === "failed") {
+    return (
+      <Notice tone="error" icon={<AlertCircle className="size-5" aria-hidden="true" />} title="Não foi possível responder a esta pergunta" footer={<TechnicalTrail answer={answer} />}>
+        {answer.text}
+      </Notice>
+    );
+  }
+  if (!answer.answers_question) {
+    // the model said its result answers a different question: show the sentence, never the data
+    return (
+      <Notice tone="warn" icon={<Info className="size-5" aria-hidden="true" />} title="A base não responde exatamente a isso" footer={<TechnicalTrail answer={answer} />}>
+        {answer.text}
+      </Notice>
+    );
+  }
+
+  const heroIndex = answer.chart === "number" ? answer.rows[0]?.findIndex((v) => typeof v === "number") ?? -1 : -1;
+  const hero = heroIndex >= 0 ? (answer.rows[0][heroIndex] as number) : null;
+  const heroIsMoney = heroIndex >= 0 && isMoneyColumn(answer.columns[heroIndex]);
+  const canToggle = answer.chart === "bar" || answer.chart === "line";
+  const hasData = answer.rows.length > 0 && answer.chart !== "number";
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border bg-card/95 shadow-md">
+      <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-primary to-blue-500" />
+      <div className="space-y-6 p-5 sm:p-6">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">
+              <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden="true" />
+              Consulta concluída
+            </span>
+            {answer.cached && <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">Resposta em cache</span>}
+            <span className="text-xs text-muted-foreground">Portal da Transparência (CGU)</span>
+          </div>
+          <h2 className="pt-1 text-xl font-bold tracking-tight sm:text-2xl">{question}</h2>
+        </div>
+
+        {hero !== null && (
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-5 sm:p-6">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-baseline">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Valor encontrado</span>
+                <div className="mt-1 font-mono text-4xl font-extrabold tracking-tight sm:text-5xl">{heroIsMoney ? compactBRL(hero) : hero.toLocaleString("pt-BR")}</div>
+              </div>
+              {heroIsMoney && (
+                <div className="self-start rounded-md border border-border/80 bg-background/80 px-2.5 py-1.5 font-mono text-xs text-muted-foreground sm:self-auto">
+                  Valor exato: {fullBRL(hero)}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            Explicação do agente
+          </h3>
+          <p className="text-base leading-relaxed sm:text-lg">{answer.text}</p>
+        </div>
+
+        {hasData && (
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Evidência numérica ({answer.rows.length} {answer.rows.length === 1 ? "registro" : "registros"})
+              </span>
+              {canToggle && (
+                <div className="flex items-center rounded-lg border border-border bg-muted p-0.5" role="group" aria-label="Forma de visualização">
+                  <ViewButton active={view === "chart"} onClick={() => setView("chart")} icon={<BarChart3 className="size-3.5" aria-hidden="true" />} label="Gráfico" />
+                  <ViewButton active={view === "table"} onClick={() => setView("table")} icon={<TableIcon className="size-3.5" aria-hidden="true" />} label="Tabela" />
+                </div>
+              )}
+            </div>
+            {view === "chart" && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} />}
+            {view === "chart" && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} />}
+            {(view === "table" || !canToggle) && <DataTable answer={answer} caption={`Resultados para "${question}"`} />}
+            {answer.truncated && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Info className="size-3.5" aria-hidden="true" />
+                Mostrando as primeiras 1.000 linhas, o limite de segurança da consulta.
+              </p>
+            )}
+          </div>
+        )}
+
+        <TechnicalTrail answer={answer} />
+      </div>
+    </div>
+  );
+}
+
+function ViewButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active} className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs ${active ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function DataTable({ answer, caption }: { answer: Answer; caption: string }) {
+  return (
+    <div className="max-h-96 overflow-auto rounded-lg border border-border/80">
       <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr>
+          <tr className="bg-muted">
             {answer.columns.map((c) => (
-              <th key={c} className="sticky top-0 py-1.5 pr-4 text-left font-medium muted" style={{ background: "var(--surface)" }}>{c}</th>
+              <th key={c} scope="col" className="sticky top-0 bg-muted px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {answer.rows.map((r, i) => (
-            <tr key={i} className="border-t" style={{ borderColor: "var(--grid)" }}>
+            <tr key={i} className="border-t border-border/70">
               {r.map((v, j) => (
-                <td key={j} className={`py-1.5 pr-4 ${typeof v === "number" ? "tabular-nums" : ""}`}>{cell(v, answer.columns[j])}</td>
+                <td key={j} className={`px-3 py-2 ${typeof v === "number" ? "text-right font-mono tabular-nums" : ""}`}>{cell(v, answer.columns[j])}</td>
               ))}
             </tr>
           ))}
@@ -188,13 +422,83 @@ function DataTable({ answer }: { answer: Answer }) {
   );
 }
 
-function HowIGotHere({ answer }: { answer: Answer }) {
+function TechnicalTrail({ answer }: { answer: Answer }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const tries = answer.attempts === 1 ? "1 tentativa" : `${answer.attempts} tentativas`;
-  const cost = answer.cached ? "resposta em cache, sem custo" : `US$ ${answer.cost_usd.toFixed(4)}`;
+  const cost = answer.cached ? "Cache (US$ 0,00)" : `US$ ${answer.cost_usd.toFixed(4)}`;
+
+  async function copy() {
+    if (!answer.sql) return;
+    try {
+      await navigator.clipboard.writeText(answer.sql);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard blocked: the SQL is still on screen
+    }
+  }
+
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer muted">Como cheguei aqui · {tries} · {cost}</summary>
-      <pre className="mt-3 overflow-x-auto rounded-lg p-3 text-xs" style={{ background: "var(--page)" }}>{answer.sql ?? "Nenhuma consulta foi executada."}</pre>
-    </details>
+    <div className="overflow-hidden rounded-xl border border-border/80 bg-card/60 text-foreground shadow-sm">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between p-4 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-secondary">
+            <Terminal className="size-4" aria-hidden="true" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold tracking-tight">Trilha técnica &amp; SQL</span>
+              <span className="rounded-md border border-border px-1.5 text-xs">{tries}</span>
+              <span className="rounded-md bg-secondary px-1.5 font-mono text-xs">{cost}</span>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">A consulta que rodou, as proteções e o custo</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <span className="hidden text-xs font-medium sm:inline">{open ? "Recolher" : "Ver detalhes"}</span>
+          {open ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
+        </div>
+      </button>
+
+      {open && (
+        <div className="space-y-4 border-t border-border/70 bg-muted/40 p-4 sm:p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Stat icon={<Zap className="size-3.5 text-amber-500" aria-hidden="true" />} label="Tentativas de SQL">{tries} (limite: {MAX_ATTEMPTS})</Stat>
+            <Stat icon={<DollarSign className="size-3.5 text-emerald-500" aria-hidden="true" />} label="Custo">{answer.cached ? "US$ 0,0000 (cache)" : `US$ ${answer.cost_usd.toFixed(5)}`}</Stat>
+            <Stat icon={<ShieldCheck className="size-3.5 text-blue-500" aria-hidden="true" />} label="SQL gate">Só leitura, até 1.000 linhas</Stat>
+          </div>
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold">
+                <Terminal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                Consulta executada no DuckDB
+              </span>
+              {answer.sql && (
+                <button type="button" onClick={copy} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground" aria-label="Copiar a consulta SQL">
+                  {copied ? <Check className="size-3 text-emerald-600" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+                  <span>{copied ? "Copiado" : "Copiar SQL"}</span>
+                </button>
+              )}
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-border/80 bg-muted p-3.5 font-mono text-xs leading-relaxed">
+              <code>{answer.sql ?? "Nenhuma consulta foi executada: a pergunta foi recusada antes de gerar SQL."}</code>
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stat({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border/60 bg-background/80 p-3">
+      <div className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        {icon}
+        <span>{label}</span>
+      </div>
+      <p className="text-sm font-semibold">{children}</p>
+    </div>
   );
 }

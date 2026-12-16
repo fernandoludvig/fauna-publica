@@ -26,7 +26,7 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
               <div
                 className="h-5 rounded-r"
                 style={{
-                  width: `${Math.max((Math.abs(v) / max) * 100, 0.5)}%`,
+                  width: `${Math.max((Math.abs(v) / max) * 80, 0.5)}%`, // 80%: room for the value label
                   background: "var(--series)",
                   opacity: hover === null || hover === i ? 1 : 0.55,
                   borderTopRightRadius: 4,

@@ -1,43 +1,73 @@
 @import "tailwindcss";
 
+/* Palette and type ported from the Skip design (slate, HSL tokens); chart series kept from the validated palette. */
 :root {
-  --page: #f9f9f9;
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(222.2 84% 4.9%);
+  --card: hsl(0 0% 100%);
+  --primary: hsl(222.2 84% 4.9%);
+  --primary-foreground: hsl(210 40% 98%);
+  --secondary: hsl(210 40% 96%);
+  --muted: hsl(210 40% 98%);
+  --muted-foreground: hsl(215.4 16.3% 46.9%);
+  --border: hsl(214.3 31.8% 91.4%);
+  --ring: hsl(222.2 84% 4.9%);
+
+  /* chart tokens used by Chart.tsx */
+  --series: #257de0;
   --surface: #ffffff;
-  --ink: #191919;
   --ink-2: #666666;
   --grid: #e7e7e7;
   --axis: #c2c2c2;
-  --border: rgba(11, 11, 11, 0.1);
-  --series: #257de0;
-  --accent: #1f6fc9;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0b0b0b;
-    --surface: #191919;
-    --ink: #efefef;
+    --background: hsl(222.2 47% 6%);
+    --foreground: hsl(210 40% 96%);
+    --card: hsl(222.2 42% 9%);
+    --primary: hsl(210 40% 92%);
+    --primary-foreground: hsl(222.2 60% 10%);
+    --secondary: hsl(217.2 32.6% 17.5%);
+    --muted: hsl(217.2 32.6% 15%);
+    --muted-foreground: hsl(215 20.2% 68%);
+    --border: hsl(217.2 32.6% 20%);
+    --ring: hsl(213 27% 74%);
+
+    --series: #338ced;
+    --surface: hsl(222.2 42% 9%);
     --ink-2: #9c9c9c;
     --grid: #303030;
     --axis: #474747;
-    --border: rgba(255, 255, 255, 0.1);
-    --series: #338ced;
-    --accent: #338ced;
   }
 }
 
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-roboto), ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  border-color: var(--border);
+}
+
 body {
-  background: var(--page);
-  color: var(--ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--background);
+  color: var(--foreground);
 }
 
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.muted {
-  color: var(--ink-2);
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }

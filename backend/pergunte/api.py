@@ -19,11 +19,14 @@ from pergunte.guard import AnswerCache, Budget, RateLimiter
 
 MAX_QUESTION_CHARS = 300
 EXAMPLES = [
-    "Quais os 5 órgãos que mais pagaram em 2024?",
-    "Quanto o Ministério da Saúde pagou em cada mês de 2025?",
-    "Quais as 3 UFs com maior valor pago em emendas parlamentares em 2024?",
-    "Quanto foi pago com serviços de tecnologia da informação em 2024?",
-    "Quanto o governo federal pagou em cada ano?",
+    {"categoria": "Ranking de órgãos", "pergunta": "Quais os 5 órgãos que mais pagaram em 2024?"},
+    {"categoria": "Evolução mensal", "pergunta": "Quanto o Ministério da Saúde pagou em cada mês de 2025?"},
+    {"categoria": "Total geral", "pergunta": "Quanto o governo federal pagou em 2024?"},
+    {"categoria": "Emendas por estado", "pergunta": "Quais as 3 UFs com maior valor pago em emendas parlamentares em 2024?"},
+    {"categoria": "Tecnologia da informação", "pergunta": "Quanto foi pago com serviços de tecnologia da informação em 2024?"},
+    {"categoria": "Educação", "pergunta": "Quanto o Ministério da Educação pagou em cada mês de 2026?"},
+    {"categoria": "Série anual", "pergunta": "Quanto o governo federal pagou em cada ano?"},
+    {"categoria": "Fora do escopo", "pergunta": "Qual o salário do presidente do Senado?"},
 ]
 
 
@@ -51,13 +54,14 @@ def _client_ip(request: Request) -> str:
 def _meta(db_path: Path) -> dict:
     con = duckdb.connect(str(db_path), read_only=True)
     try:
-        inicio, fim = con.execute("SELECT min(mes), max(mes) FROM despesas").fetchone()
+        inicio, fim, registros = con.execute("SELECT min(mes), max(mes), count(*) FROM despesas").fetchone()
         (baixado,) = con.execute("SELECT max(baixado_em) FROM carga").fetchone()
     finally:
         con.close()
     return {
         "baixado_em": baixado.strftime("%d/%m/%Y"),
         "periodo": {"inicio": inicio.strftime("%Y-%m"), "fim": fim.strftime("%Y-%m")},
+        "registros": registros,
         "exemplos": EXAMPLES,
     }
 

@@ -81,7 +81,9 @@ def test_meta_has_download_date(make):
     body = client.get("/api/meta").json()
     assert len(body["baixado_em"]) == 10 and body["baixado_em"][2] == "/"
     assert body["periodo"] == {"inicio": "2024-11", "fim": "2024-11"}
-    assert len(body["exemplos"]) == 5
+    assert body["registros"] == 6
+    assert len(body["exemplos"]) == 8
+    assert all(set(e) == {"categoria", "pergunta"} for e in body["exemplos"])
 
 
 def test_spoofed_forwarded_for_does_not_reset_quota(make, monkeypatch):
