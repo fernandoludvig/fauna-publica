@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle, ArrowLeft, ArrowUpRight, BarChart3, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Cpu,
-  Database, DollarSign, ExternalLink, HelpCircle, Info, Loader2, Search, ShieldCheck, Sparkles, Table as TableIcon,
+  Database, DollarSign, ExternalLink, HelpCircle, Info, Loader2, Moon, Search, ShieldCheck, Sparkles, Sun, Table as TableIcon,
   Terminal, TrendingUp, Zap,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
@@ -98,11 +98,14 @@ export default function Home() {
               <span className="text-[11px] font-medium leading-none text-muted-foreground">Gastos federais em linguagem natural</span>
             </div>
           </button>
-          <a href={REPO} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-            <span>Código</span>
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-            <span className="sr-only">(abre em nova aba)</span>
-          </a>
+          <div className="flex items-center gap-1">
+            <a href={REPO} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+              <span>Código</span>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">(abre em nova aba)</span>
+            </a>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
@@ -186,6 +189,26 @@ export default function Home() {
         </div>
       </footer>
     </div>
+  );
+}
+
+function ThemeToggle() {
+  const [dark, setDark] = useState<boolean | null>(null);
+  useEffect(() => setDark(document.documentElement.dataset.theme === "dark"), []);
+  function toggle() {
+    const next = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("tema", next);
+    } catch {
+      // private mode: the choice lasts for this visit only
+    }
+    setDark(!dark);
+  }
+  return (
+    <button type="button" onClick={toggle} aria-label={dark ? "Mudar para o modo claro" : "Mudar para o modo escuro"} title={dark ? "Modo claro" : "Modo escuro"} className="flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {dark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
+    </button>
   );
 }
 
