@@ -8,7 +8,7 @@ const roboto = Roboto({ subsets: ["latin"], variable: "--font-roboto", weight: [
 const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}`;
 
 export const metadata: Metadata = {
-  title: "Pergunte ao Orçamento",
+  title: "Tuca · pergunte sobre o orçamento federal",
   description: "Pergunte em português sobre os gastos do governo federal e veja de onde veio a resposta.",
 };
 

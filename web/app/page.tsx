@@ -7,6 +7,7 @@ import {
   Terminal, TrendingUp, Zap,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
+import { Tuca } from "./Tuca";
 import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
 
 const API =
@@ -90,12 +91,10 @@ export default function Home() {
       <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <button type="button" onClick={() => setState({ kind: "idle" })} className="flex items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Ir para a página inicial">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <Database className="size-[18px]" aria-hidden="true" />
-            </div>
+            <Tuca size={38} />
             <div className="flex flex-col">
-              <span className="text-base font-bold leading-tight tracking-tight">Pergunte ao Orçamento</span>
-              <span className="text-[11px] font-medium leading-none text-muted-foreground">Gastos federais em linguagem natural</span>
+              <span className="text-base font-bold leading-tight tracking-tight">Tuca</span>
+              <span className="text-[11px] font-medium leading-none text-muted-foreground">Pergunte sobre o orçamento federal</span>
             </div>
           </button>
           <div className="flex items-center gap-1">
@@ -114,12 +113,18 @@ export default function Home() {
           {state.kind === "idle" ? (
             <>
               <section className="space-y-4 pt-2 text-center sm:pt-4">
+                <div className="flex flex-col items-center gap-3">
+                  <Tuca size={112} />
+                  <p className="relative rounded-2xl border border-border bg-card px-4 py-2 text-sm shadow-sm">
+                    Oi! Eu sou o <strong>Tuca</strong>. Me pergunte onde o dinheiro do governo federal foi parar.
+                  </p>
+                </div>
                 <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-secondary/80 px-3.5 py-1 text-xs font-medium">
                   <Sparkles className="size-3.5" aria-hidden="true" />
                   <span>Agente text-to-SQL sobre {meta ? milhoes(meta.registros) : "milhões"} de despesas federais</span>
                 </div>
                 <h1 className="mx-auto max-w-2xl text-3xl font-extrabold leading-[1.15] tracking-tight sm:text-5xl">
-                  Pergunte ao Orçamento em linguagem natural
+                  Pergunte em português, o Tuca investiga os gastos públicos
                 </h1>
                 <p className="mx-auto max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                   Receba o número, uma frase explicando, o gráfico e a trilha técnica: o SQL que rodou, quantas tentativas levou e quanto custou. Tudo a partir dos dados abertos do Portal da Transparência.
@@ -270,10 +275,10 @@ function ResultView({ state, onBack, onAsk, loading }: { state: Exclude<State, {
       <section aria-live="polite">
         {state.kind === "loading" && (
           <div className="space-y-4 rounded-2xl border border-border bg-card p-12 text-center shadow-sm">
-            <Loader2 className="mx-auto size-8 animate-spin" aria-hidden="true" />
+            <Tuca size={88} thinking className="mx-auto" />
             <div className="space-y-1">
               <h2 className="text-base font-semibold">{state.question}</h2>
-              <p className="text-xs text-muted-foreground">Escrevendo a consulta, validando e conferindo os números…</p>
+              <p className="text-xs text-muted-foreground">O Tuca está investigando: escrevendo a consulta, validando e conferindo os números…</p>
             </div>
           </div>
         )}
@@ -375,9 +380,9 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         )}
 
         <div className="space-y-1.5">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            Explicação do agente
+          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Tuca size={26} />
+            O Tuca explica
           </h3>
           <p className="text-base leading-relaxed sm:text-lg">{answer.text}</p>
         </div>
