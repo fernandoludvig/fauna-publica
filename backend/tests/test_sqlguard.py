@@ -128,3 +128,30 @@ def test_connection_memory_is_capped(db_path, monkeypatch):
         assert limit.replace(" ", "").upper() in {"200.0MB", "190.7MIB", "200MB"}
     finally:
         con.close()
+
+
+def test_allowed_tables_accepts_join_and_rejects_others():
+    tables = frozenset({"obras", "paralisacoes"})
+    sql = "SELECT o.id, p.justificativa FROM obras o JOIN paralisacoes p ON o.id = p.id_obra"
+    out = validate_sql(sql, allowed_tables=tables)
+    assert "obras" in out and "paralisacoes" in out
+    with pytest.raises(SqlRejected):
+        validate_sql("SELECT * FROM despesas", allowed_tables=tables)
+    with pytest.raises(SqlRejected):
+        validate_sql("SELECT * FROM obras JOIN despesas ON 1=1", allowed_tables=tables)
+
+
+def test_run_query_respects_allowed_tables(tmp_path):
+    import duckdb
+
+    path = tmp_path / "obras.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute("CREATE TABLE obras (id VARCHAR, situacao VARCHAR)")
+    con.execute("INSERT INTO obras VALUES ('1', 'Paralisada')")
+    con.close()
+
+    r = run_query("SELECT count(*) AS n FROM obras", path, allowed_tables=frozenset({"obras"}))
+    assert r.rows == [(1,)]
+    with pytest.raises(SqlRejected):
+        run_query("SELECT count(*) FROM obras", path)  # default only allows despesas
+

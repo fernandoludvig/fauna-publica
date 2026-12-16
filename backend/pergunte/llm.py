@@ -21,7 +21,7 @@ class Usage:
 
 
 class LLM(Protocol):
-    def classify(self, question: str) -> tuple[bool, str, Usage]: ...
+    def classify(self, question: str, prompt: str = prompts.CLASSIFY) -> tuple[bool, str, Usage]: ...
 
     def generate_sql(self, question: str, schema: str, previous: list[tuple[str, str]]) -> tuple[str, Usage]: ...
 
@@ -115,18 +115,24 @@ class ClaudeLLM:
             raise LLMRefused(f"model returned no usable output (stop_reason={resp.stop_reason})")
         return resp.parsed_output, usage
 
-    def classify(self, question: str) -> tuple[bool, str, Usage]:
+    def classify(self, question: str, prompt: str = prompts.CLASSIFY) -> tuple[bool, str, Usage]:
         out, usage = self._call(
-            [{"type": "text", "text": prompts.CLASSIFY}],
+            [{"type": "text", "text": prompt}],
             f"<pergunta>{question}</pergunta>",
             _Scope,
             max_tokens=MAX_TOKENS["classify"],
         )
         return out.in_scope, out.reason, usage
 
-    def generate_sql(self, question: str, schema: str, previous: list[tuple[str, str]]) -> tuple[str, Usage]:
+    def generate_sql(
+        self,
+        question: str,
+        schema: str,
+        previous: list[tuple[str, str]],
+        prompt: str = prompts.GENERATE,
+    ) -> tuple[str, Usage]:
         system = [
-            {"type": "text", "text": prompts.GENERATE},
+            {"type": "text", "text": prompt},
             # the dictionary is the large stable block: cache it across questions
             {"type": "text", "text": schema, "cache_control": {"type": "ephemeral"}},
         ]
@@ -136,7 +142,14 @@ class ClaudeLLM:
         out, usage = self._call(system, user, _Sql, max_tokens=MAX_TOKENS["generate"])
         return out.sql, usage
 
-    def answer(self, question: str, sql: str, result: QueryResult, context: str = "") -> tuple[str, bool, Usage]:
+    def answer(
+        self,
+        question: str,
+        sql: str,
+        result: QueryResult,
+        context: str = "",
+        prompt: str = prompts.ANSWER,
+    ) -> tuple[str, bool, Usage]:
         rows = [[str(v) for v in r] for r in result.rows[:50]]
         user = (
             f"<contexto>{context}</contexto>\n<pergunta>{question}</pergunta>\n<sql>{sql}</sql>\n"
@@ -144,5 +157,5 @@ class ClaudeLLM:
             f"<linhas total_mostradas={len(result.rows)} cortado={str(result.truncated).lower()}>"
             f"{json.dumps(rows, ensure_ascii=False)}</linhas>"
         )
-        out, usage = self._call([{"type": "text", "text": prompts.ANSWER}], user, _Answer, max_tokens=MAX_TOKENS["answer"])
+        out, usage = self._call([{"type": "text", "text": prompt}], user, _Answer, max_tokens=MAX_TOKENS["answer"])
         return out.text, out.answers_question, usage

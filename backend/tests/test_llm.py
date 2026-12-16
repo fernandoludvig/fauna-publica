@@ -98,3 +98,12 @@ def test_calls_use_the_max_tokens_the_estimate_assumes():
     client = _client(_Scope(in_scope=True, reason=""))
     ClaudeLLM(client=client).classify("q")
     assert client.messages.calls[0]["max_tokens"] == MAX_TOKENS["classify"]
+
+
+def test_classify_accepts_custom_prompt():
+    from pergunte.llm import ClaudeLLM, _Scope
+
+    client = _client(_Scope(in_scope=True, reason=""))
+    ClaudeLLM(client=client).classify("q", prompt="PROMPT_PERSONALIZADO")
+    assert client.messages.calls[0]["system"] == [{"type": "text", "text": "PROMPT_PERSONALIZADO"}]
+

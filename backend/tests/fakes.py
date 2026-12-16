@@ -12,16 +12,22 @@ class FakeLLM:
         self.answer_calls: list[tuple[str, str, object]] = []
         self.schemas: list[str] = []
         self.answer_contexts: list[str] = []
+        self.classify_prompts: list[str] = []
+        self.generate_prompts: list[str] = []
+        self.answer_prompts: list[str] = []
 
-    def classify(self, question):
+    def classify(self, question, prompt=""):
+        self.classify_prompts.append(prompt)
         return self.in_scope, "" if self.in_scope else "fora da base", Usage(cost_usd=self.cost)
 
-    def generate_sql(self, question, schema, previous):
+    def generate_sql(self, question, schema, previous, prompt=""):
         self.generate_calls.append(list(previous))
         self.schemas.append(schema)
+        self.generate_prompts.append(prompt)
         return self.sqls[len(self.generate_calls) - 1], Usage(cost_usd=self.cost)
 
-    def answer(self, question, sql, result, context=""):
+    def answer(self, question, sql, result, context="", prompt=""):
         self.answer_calls.append((question, sql, result))
         self.answer_contexts.append(context)
+        self.answer_prompts.append(prompt)
         return self.answer_text, self.answers_question, Usage(cost_usd=self.cost)

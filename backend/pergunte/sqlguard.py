@@ -15,6 +15,7 @@ import sqlglot
 from sqlglot import exp
 
 ALLOWED_TABLE = "despesas"
+DEFAULT_ALLOWED_TABLES: frozenset[str] = frozenset({ALLOWED_TABLE})
 BLOCKED_FUNCTION_PREFIXES = ("read_", "glob", "sniff_", "parquet_", "query", "duckdb_", "pragma_", "getenv", "current_setting", "load", "install")
 
 
@@ -39,7 +40,7 @@ def _always_true(node: exp.Expression) -> bool:
     return False
 
 
-def _check(tree: exp.Expression) -> None:
+def _check(tree: exp.Expression, allowed_tables: frozenset[str]) -> None:
     if not isinstance(tree, (exp.Select, exp.SetOperation)):
         raise SqlRejected(f"only SELECT is allowed, got {type(tree).__name__}")
     for node in tree.walk():
@@ -52,13 +53,14 @@ def _check(tree: exp.Expression) -> None:
             if _always_true(side):
                 raise SqlRejected("a filter that is always true (OR TRUE / OR 1 = 1) is not allowed")
     cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+    allowed = {t.lower() for t in allowed_tables}
     for table in tree.find_all(exp.Table):
         if table.args.get("db") or table.args.get("catalog"):
             raise SqlRejected("qualified table names are not allowed")
         if not isinstance(table.this, exp.Identifier) or table.this.quoted and "." in table.name:
-            raise SqlRejected("only the despesas table can be read")
+            raise SqlRejected(f"only allowed tables can be read: {', '.join(sorted(allowed))}")
         name = table.name.lower()
-        if name != ALLOWED_TABLE and name not in cte_names:
+        if name not in allowed and name not in cte_names:
             raise SqlRejected(f"table not allowed: {table.name}")
     for func in tree.find_all(exp.Func):
         name = (func.sql_name() if not isinstance(func, exp.Anonymous) else func.name).lower()
@@ -66,7 +68,7 @@ def _check(tree: exp.Expression) -> None:
             raise SqlRejected(f"function not allowed: {name}")
 
 
-def validate_sql(sql: str, max_rows: int = 1000) -> str:
+def validate_sql(sql: str, max_rows: int = 1000, allowed_tables: frozenset[str] = DEFAULT_ALLOWED_TABLES) -> str:
     try:
         trees = [t for t in sqlglot.parse(sql, read="duckdb") if t is not None]
     except sqlglot.errors.ParseError as e:
@@ -74,7 +76,7 @@ def validate_sql(sql: str, max_rows: int = 1000) -> str:
     if len(trees) != 1:
         raise SqlRejected("exactly one statement is required")
     tree = trees[0]
-    _check(tree)
+    _check(tree, allowed_tables)
 
     limit = tree.args.get("limit")
     current = None
@@ -102,8 +104,14 @@ def connect_read_only(db_path: Path) -> duckdb.DuckDBPyConnection:
     )
 
 
-def run_query(sql: str, db_path: Path, timeout_s: float = 10.0, max_rows: int = 1000) -> QueryResult:
-    safe = validate_sql(sql, max_rows=max_rows + 1)  # one extra row tells us whether we truncated
+def run_query(
+    sql: str,
+    db_path: Path,
+    timeout_s: float = 10.0,
+    max_rows: int = 1000,
+    allowed_tables: frozenset[str] = DEFAULT_ALLOWED_TABLES,
+) -> QueryResult:
+    safe = validate_sql(sql, max_rows=max_rows + 1, allowed_tables=allowed_tables)  # one extra row tells us whether we truncated
     con = connect_read_only(db_path)
     timer = threading.Timer(timeout_s, con.interrupt)
     timer.start()

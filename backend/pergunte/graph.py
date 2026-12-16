@@ -12,7 +12,8 @@ from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from pergunte import schema_prompt
+from pergunte import prompts, schema_prompt
+from pergunte.agents import AGENTS, Agent
 from pergunte.chart import Chart, choose_chart
 from pergunte.llm import LLM
 from pergunte.sqlguard import QueryResult, run_query
@@ -22,10 +23,7 @@ EMPTY_FEEDBACK = (
     "resultado vazio. Confira acentos e grafia dos filtros de texto. Se a pergunta pede um mês fora do período "
     "carregado, o vazio está correto: repita a mesma consulta. Não remova nem afrouxe filtros só para ter linhas."
 )
-OUT_OF_SCOPE_TEXT = (
-    "Esse dado não está nesta base. Ela tem a execução da despesa do governo federal "
-    "(empenhado, liquidado e pago) por órgão, função, programa, elemento de despesa, UF e emenda, de 2023 em diante."
-)
+OUT_OF_SCOPE_TEXT = AGENTS["tuca"].out_of_scope_text
 
 
 @dataclass
@@ -64,33 +62,68 @@ def _json_value(v):
     return v
 
 
-def _loaded_period(db_path: Path) -> str:
+def _format_period_bound(v) -> str:
+    if isinstance(v, date):
+        return v.strftime("%Y-%m")
+    return str(v)
+
+
+def _loaded_period(db_path: Path, period_sql: str) -> str:
     from pergunte.sqlguard import connect_read_only
 
     con = connect_read_only(db_path)
     try:
-        inicio, fim = con.execute("SELECT min(mes), max(mes) FROM despesas").fetchone()
+        row = con.execute(period_sql).fetchone()
     finally:
         con.close()
-    return f"{inicio:%Y-%m} a {fim:%Y-%m}"
+    if not row or row[0] is None:
+        return "sem data registrada"
+    if len(row) == 1 or row[1] is None:
+        return _format_period_bound(row[0])
+    return f"{_format_period_bound(row[0])} a {_format_period_bound(row[1])}"
 
 
-def build_graph(llm: LLM, db_path: Path, max_attempts: int | None = 3):
+def _call_classify(llm: LLM, question: str, prompt: str):
+    try:
+        return llm.classify(question, prompt=prompt)
+    except TypeError:
+        return llm.classify(question)
+
+
+def _call_generate(llm: LLM, question: str, schema: str, previous: list[tuple[str, str]], prompt: str):
+    if prompt != prompts.GENERATE:
+        try:
+            return llm.generate_sql(question, schema, previous, prompt=prompt)
+        except TypeError:
+            pass
+    return llm.generate_sql(question, schema, previous)
+
+
+def _call_answer(llm: LLM, question: str, sql: str, result: QueryResult, context: str, prompt: str):
+    if prompt != prompts.ANSWER:
+        try:
+            return llm.answer(question, sql, result, context=context, prompt=prompt)
+        except TypeError:
+            pass
+    return llm.answer(question, sql, result, context=context)
+
+
+def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_attempts: int | None = 3):
     limit = max_attempts if max_attempts is not None else SAFETY_CEILING
-    period = _loaded_period(db_path)
-    schema = f"{schema_prompt()}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo."
+    period = _loaded_period(db_path, agent.period_sql)
+    schema = f"{schema_prompt(agent.schema_file)}\n\nPeríodo carregado na base: {period}. Não há dados fora desse intervalo."
 
     def classify(s: State) -> State:
-        ok, _, usage = llm.classify(s["question"])
+        ok, _, usage = _call_classify(llm, s["question"], agent.classify_prompt)
         return {"in_scope": ok, "cost": s.get("cost", 0.0) + usage.cost_usd}
 
     def generate(s: State) -> State:
-        sql, usage = llm.generate_sql(s["question"], schema, s.get("previous", []))
+        sql, usage = _call_generate(llm, s["question"], schema, s.get("previous", []), agent.generate_prompt)
         return {"sql": sql, "attempts": s.get("attempts", 0) + 1, "cost": s["cost"] + usage.cost_usd}
 
     def execute(s: State) -> State:
         try:
-            result = run_query(s["sql"], db_path)
+            result = run_query(s["sql"], db_path, allowed_tables=agent.tables)
         except Exception as e:  # SqlRejected, TimeoutError or any DuckDB error: all go back to the model
             return {"result": None, "previous": s.get("previous", []) + [(s["sql"], str(e))]}
         empty = not result.rows or (len(result.rows) == 1 and all(v is None for v in result.rows[0]))
@@ -104,14 +137,21 @@ def build_graph(llm: LLM, db_path: Path, max_attempts: int | None = 3):
         return {"result": result}
 
     def respond(s: State) -> State:
-        text, answers, usage = llm.answer(s["question"], s["sql"], s["result"], context=f"Período carregado na base: {period}.")
+        text, answers, usage = _call_answer(
+            llm,
+            s["question"],
+            s["sql"],
+            s["result"],
+            context=f"Período carregado na base: {period}.",
+            prompt=agent.answer_prompt,
+        )
         return {"text": text, "status": "ok", "answers": answers, "cost": s["cost"] + usage.cost_usd}
 
     def give_up(s: State) -> State:
         return {"text": f"Não consegui responder depois de {s['attempts']} tentativas.", "status": "failed"}
 
     def out_of_scope(s: State) -> State:
-        return {"text": OUT_OF_SCOPE_TEXT, "status": "out_of_scope", "sql": None, "attempts": 0}
+        return {"text": agent.out_of_scope_text, "status": "out_of_scope", "sql": None, "attempts": 0}
 
     def after_classify(s: State) -> str:
         return "generate" if s["in_scope"] else "out_of_scope"

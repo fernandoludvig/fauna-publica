@@ -5,11 +5,11 @@ from pergunte.sqlguard import QueryResult
 
 
 class DevFakeLLM:
-    def classify(self, question):
+    def classify(self, question, prompt=None):
         q = question.lower()
         return ("salário" not in q and "capital" not in q), "", Usage(cost_usd=0.0004)
 
-    def generate_sql(self, question, schema, previous):
+    def generate_sql(self, question, schema, previous, prompt=None):
         q = question.lower()
         if "mês" in q or "mes" in q:
             sql = "SELECT mes, sum(valor_pago) AS total_pago FROM despesas WHERE year(mes) = 2025 GROUP BY 1 ORDER BY 1"
@@ -21,5 +21,5 @@ class DevFakeLLM:
             sql = "SELECT sum(valor_pago) AS total_pago FROM despesas WHERE year(mes) = 2024"
         return sql, Usage(cost_usd=0.0006)
 
-    def answer(self, question, sql, result: QueryResult, context=""):
+    def answer(self, question, sql, result: QueryResult, context="", prompt=None):
         return f"Resposta de demonstração (modelo falso): {len(result.rows)} linha(s), valor pago.", True, Usage(cost_usd=0.0003)

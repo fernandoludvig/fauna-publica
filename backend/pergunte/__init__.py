@@ -3,5 +3,5 @@ from pathlib import Path
 
 
 @cache
-def schema_prompt() -> str:
-    return (Path(__file__).parent / "schema.md").read_text(encoding="utf-8")
+def schema_prompt(filename: str = "schema.md") -> str:
+    return (Path(__file__).parent / filename).read_text(encoding="utf-8")
