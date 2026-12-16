@@ -90,6 +90,10 @@ uv run python -m evals.run --model claude-haiku-5-5 --max-attempts 3
 uv run python -m evals.run --model claude-haiku-5-5 --max-attempts none   # loop experiment
 ```
 
+With `LANGFUSE_*` set, `--langfuse-dataset` creates the dataset `golden` (40 items) in
+Langfuse and scores every eval trace with `execution_accuracy`, next to the `status`,
+`attempts` and `cost_usd` scores that every question gets, in production too.
+
 ### Results
 
 Claude Haiku 5.5, effort `low`, at most 3 SQL attempts, on the January 2023 to

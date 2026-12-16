@@ -142,10 +142,9 @@ def _sync_dataset(cases: list[dict]) -> None:
 def _link_run(item_id: str, trace_id: str, run_name: str, ok: bool) -> None:
     from langfuse import get_client
 
-    # shortcut: Langfuse 5 dropped dataset_run_items; the trace carries the item and run in a score
-    # comment. Move to its experiments API if runs need side-by-side comparison in the UI.
-    get_client().create_score(trace_id=trace_id, name="execution_accuracy", value=1.0 if ok else 0.0,
-                              comment=f"dataset=golden item={item_id} run={run_name}")
+    # shortcut: each eval trace gets an execution_accuracy score, but runs are not linked to dataset items
+    # (Langfuse 5 moved that to its experiments API). Wire run_experiment if side-by-side runs are needed.
+    get_client().create_score(trace_id=trace_id, name="execution_accuracy", value=1.0 if ok else 0.0)
 
 
 if __name__ == "__main__":
