@@ -21,7 +21,6 @@ export type MascotConfig = {
   sparkleColors: string[];
 };
 
-const ALL_FRAME_KEYS: FrameKey[] = ["idle", "blink", "happy", "curious", "thinking", "eureka", "confused"];
 const SMALL = 56;
 
 const MOOD_CLASS: Record<MascotMood, string> = {
@@ -465,6 +464,10 @@ function InteractiveMascot({
     }
   };
 
+  const activeSrc = config.frames[activeFrame];
+  const idleSrc = config.frames.idle;
+  const uniqueSrcs = Array.from(new Set(Object.values(config.frames)));
+
   return (
     <div
       ref={stageRef}
@@ -496,15 +499,16 @@ function InteractiveMascot({
 
       <div ref={bodyRef} className="tuca-body relative h-full w-full">
         <div className={`tuca ${dizzy ? "tuca-dizzy" : MOOD_CLASS[effectiveMood]} relative h-full w-full dark:drop-shadow-[0_0_18px_rgba(243,230,202,0.28)]`}>
-          {ALL_FRAME_KEYS.map((key) => {
-            const active = key === activeFrame;
+          {uniqueSrcs.map((src) => {
+            const active = src === activeSrc;
             // Keep idle solidly visible underneath blink so the body never flashes the background
-            const visible = active || (activeFrame === "blink" && key === "idle");
+            const visible = active || (activeFrame === "blink" && src === idleSrc);
+            const isBlinkLayer = src === config.frames.blink && src !== idleSrc;
             return (
               // eslint-disable-next-line @next/next/no-img-element -- stacked transparent webps for atomic zero-flicker frame swaps
               <img
-                key={key}
-                src={config.frames[key]}
+                key={src}
+                src={src}
                 alt={active ? config.alt : ""}
                 aria-hidden={!active}
                 width={size}
@@ -513,7 +517,7 @@ function InteractiveMascot({
                 decoding="sync"
                 draggable={false}
                 className={`pointer-events-none absolute inset-0 h-full w-full object-contain ${
-                  key === "blink" ? "z-10" : "z-0"
+                  isBlinkLayer ? "z-10" : "z-0"
                 } ${visible ? "opacity-100" : "opacity-0"}`}
               />
             );
