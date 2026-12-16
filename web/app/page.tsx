@@ -59,6 +59,7 @@ export default function Home() {
 
   useEffect(() => {
     fetch(`${API}/api/meta`).then((r) => r.json()).then(setMeta).catch(() => setMeta(null));
+    new Image().src = "/tuca-pensando.webp"; // ready before the first question, so the thinking Tuca never pops in late
   }, []);
 
   async function submit(q: string) {
@@ -349,7 +350,7 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-card/95 shadow-md">
-      <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-primary to-blue-500" />
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#f1bd45] via-[#e8820f] to-[#c25e0c]" />
       <div className="space-y-6 p-5 sm:p-6">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">

@@ -2,43 +2,44 @@
 
 /* Palette and type ported from the Skip design (slate, HSL tokens); chart series kept from the validated palette. */
 :root {
-  --background: hsl(0 0% 100%);
-  --foreground: hsl(222.2 84% 4.9%);
-  --card: hsl(0 0% 100%);
-  --primary: hsl(222.2 84% 4.9%);
-  --primary-foreground: hsl(210 40% 98%);
-  --secondary: hsl(210 40% 96%);
-  --muted: hsl(210 40% 98%);
-  --muted-foreground: hsl(215.4 16.3% 46.9%);
-  --border: hsl(214.3 31.8% 91.4%);
-  --ring: hsl(222.2 84% 4.9%);
+  /* palette taken from Tuca himself: throat cream, body black, beak orange (contrast checked: text >= 4.5:1, series >= 3:1) */
+  --background: #FBF3E2;
+  --foreground: #1a1919;
+  --card: #FFFAF0;
+  --primary: #1a1919;
+  --primary-foreground: #FBF3E2;
+  --secondary: #F3E6CA;
+  --muted: #F3E6CA;
+  --muted-foreground: #6b5d45;
+  --border: #E6D5B0;
+  --ring: #c25e0c;
 
   /* chart tokens used by Chart.tsx */
-  --series: #257de0;
-  --surface: #ffffff;
-  --ink-2: #666666;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
+  --series: #c25e0c;
+  --surface: #FFFAF0;
+  --ink-2: #6b5d45;
+  --grid: #EADCBF;
+  --axis: #CDB98F;
 }
 
 /* data-theme is set before paint by the script in layout.tsx: saved choice, else the system's */
 :root[data-theme="dark"] {
-    --background: hsl(222.2 47% 6%);
-    --foreground: hsl(210 40% 96%);
-    --card: hsl(222.2 42% 9%);
-    --primary: hsl(210 40% 92%);
-    --primary-foreground: hsl(222.2 60% 10%);
-    --secondary: hsl(217.2 32.6% 17.5%);
-    --muted: hsl(217.2 32.6% 15%);
-    --muted-foreground: hsl(215 20.2% 68%);
-    --border: hsl(217.2 32.6% 20%);
-    --ring: hsl(213 27% 74%);
+  --background: #171411;
+  --foreground: #f3e6ca;
+  --card: #211C17;
+  --primary: #ead5aa;
+  --primary-foreground: #1a1919;
+  --secondary: #2E271F;
+  --muted: #2E271F;
+  --muted-foreground: #b8a785;
+  --border: #3A3128;
+  --ring: #f0a23a;
 
-    --series: #338ced;
-    --surface: hsl(222.2 42% 9%);
-    --ink-2: #9c9c9c;
-    --grid: #303030;
-    --axis: #474747;
+  --series: #f0a23a;
+  --surface: #211C17;
+  --ink-2: #b8a785;
+  --grid: #3A3128;
+  --axis: #55493B;
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));

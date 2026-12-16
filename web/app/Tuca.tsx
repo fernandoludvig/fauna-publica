@@ -10,13 +10,13 @@ export function Tuca({ size = 48, thinking = false, className = "" }: { size?: n
   const shift = small ? { x: (0.5 - HEAD.x) * img, y: (0.5 - HEAD.y) * img } : { x: 0, y: 0 };
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#FFF6E5] ring-1 ring-black/5 ${className}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#F3E6CA] ring-1 ring-black/5 ${className}`}
       style={{ width: size, height: size }}
     >
       <span className="flex shrink-0 items-center justify-center" style={{ transform: `translate(${shift.x}px, ${shift.y}px)` }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- one static webp, no resizing pipeline needed */}
         <img
-          src="/tuca.webp"
+          src={thinking ? "/tuca-pensando.webp" : "/tuca.webp"}
           alt="Tuca, o tucano que investiga o orçamento"
           width={img}
           height={img}
