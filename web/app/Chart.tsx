@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { compactBRL, fullBRL, monthLabel } from "@/lib/format";
+import { formatCompact, formatFull, monthLabel, type ValueUnit } from "@/lib/format";
 
 type Row = (string | number | null)[];
 
-export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
+export function BarChart({ rows, label, unit = "brl" }: { rows: Row[]; label: string; unit?: ValueUnit }) {
   const values = rows.map((r) => Number(r[1]));
   const max = Math.max(...values.map((v) => Math.abs(v)), 1);
   const [hover, setHover] = useState<number | null>(null);
@@ -19,7 +19,7 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
             className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm sm:grid-cols-[minmax(0,14rem)_1fr]"
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
-            title={`${r[0]}: ${fullBRL(v)}`}
+            title={`${r[0]}: ${formatFull(v, unit)}`}
           >
             <span className="truncate text-muted-foreground" title={String(r[0])}>{String(r[0])}</span>
             <div className="flex items-center gap-2">
@@ -33,7 +33,7 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
                   borderBottomRightRadius: 6,
                 }}
               />
-              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-foreground">{compactBRL(v)}</span>
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-foreground">{formatCompact(v, unit)}</span>
             </div>
           </div>
         );
@@ -42,7 +42,7 @@ export function BarChart({ rows, label }: { rows: Row[]; label: string }) {
   );
 }
 
-export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
+export function LineChart({ rows, label, unit = "brl" }: { rows: Row[]; label: string; unit?: ValueUnit }) {
   const W = 640, H = 240, L = 84, R = 28, T = 12, B = 28;
   const values = rows.map((r) => Number(r[1]));
   const max = Math.max(...values, 0);
@@ -67,7 +67,7 @@ export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
         {ticks.map((t, i) => (
           <g key={i}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
-            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">{compactBRL(t)}</text>
+            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">{formatCompact(t, unit)}</text>
           </g>
         ))}
         <line x1={L} x2={W - R} y1={y(Math.max(min, 0))} y2={y(Math.max(min, 0))} stroke="var(--axis)" strokeWidth={1} />
@@ -90,7 +90,7 @@ export function LineChart({ rows, label }: { rows: Row[]; label: string }) {
           style={{ left: `${(x(hover) / W) * 100}%`, transform: "translateX(-50%)" }}
         >
           <div className="text-muted-foreground">{fmtX(rows[hover][0])}</div>
-          <div className="font-mono font-medium tabular-nums">{fullBRL(values[hover])}</div>
+          <div className="font-mono font-medium tabular-nums">{formatFull(values[hover], unit)}</div>
         </div>
       )}
     </figure>

@@ -8,7 +8,7 @@ import {
 import { BarChart, LineChart } from "./Chart";
 import { Onca, preloadOncaAssets } from "./Onca";
 import { Tuca, preloadTucaAssets, type TucaMood } from "./Tuca";
-import { cell, compactBRL, fullBRL, isMoneyColumn } from "@/lib/format";
+import { cell, detectUnit, formatCompact, formatFull } from "@/lib/format";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ??
@@ -730,7 +730,8 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
 
   const heroIndex = answer.chart === "number" ? answer.rows[0]?.findIndex((v) => typeof v === "number") ?? -1 : -1;
   const hero = heroIndex >= 0 ? (answer.rows[0][heroIndex] as number) : null;
-  const heroIsMoney = heroIndex >= 0 && isMoneyColumn(answer.columns[heroIndex]);
+  const heroUnit = heroIndex >= 0 ? detectUnit(answer.columns[heroIndex], answer.sql) : "number";
+  const seriesUnit = detectUnit(answer.columns[1] ?? "", answer.sql);
   const canToggle = answer.chart === "bar" || answer.chart === "line";
   const hasData = answer.rows.length > 0 && answer.chart !== "number";
   const coverageNote = isOnca ? extractCoverageNote(answer) : null;
@@ -759,11 +760,11 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         <div className="rounded-xl bg-secondary/55 px-5 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-col justify-between gap-1.5 sm:flex-row sm:items-baseline">
             <div className="font-mono text-3xl font-bold tracking-tight sm:text-5xl">
-              {heroIsMoney ? compactBRL(hero) : hero.toLocaleString("pt-BR")}
+              {formatCompact(hero, heroUnit)}
             </div>
-            {heroIsMoney && (
+            {heroUnit === "brl" && (
               <div className="font-mono text-xs text-muted-foreground">
-                {fullBRL(hero)}
+                {formatFull(hero, heroUnit)}
               </div>
             )}
           </div>
@@ -799,8 +800,8 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
               </div>
             )}
           </div>
-          {view === "chart" && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} />}
-          {view === "chart" && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} />}
+          {view === "chart" && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} unit={seriesUnit} />}
+          {view === "chart" && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} unit={seriesUnit} />}
           {(view === "table" || !canToggle) && <DataTable answer={answer} caption={`Resultados para "${question}"`} />}
           {answer.truncated && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -849,7 +850,7 @@ function DataTable({ answer, caption }: { answer: Answer; caption: string }) {
             <tr key={i} className="border-t border-border/60 transition-colors hover:bg-muted/35">
               {r.map((v, j) => (
                 <td key={j} className={`px-3 py-2 ${typeof v === "number" ? "text-right font-mono text-xs tabular-nums" : ""}`}>
-                  {cell(v, answer.columns[j])}
+                  {cell(v, answer.columns[j], answer.sql)}
                 </td>
               ))}
             </tr>
