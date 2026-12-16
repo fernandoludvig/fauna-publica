@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  AlertCircle, ArrowLeft, ArrowUp, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronUp, Copy,
+  AlertCircle, ArrowLeft, ArrowUp, BarChart3, Check, ChevronDown, ChevronUp, Copy,
   ExternalLink, HelpCircle, Info, Loader2, Moon, Search, Sun, Table as TableIcon, Terminal,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
@@ -83,7 +83,6 @@ export default function Home() {
   // Interactive hero mascot awareness
   const [inputFocused, setInputFocused] = useState(false);
   const [draftLength, setDraftLength] = useState(0);
-  const [hoveringExample, setHoveringExample] = useState(false);
   const [hoveringTuca, setHoveringTuca] = useState(false);
   const [pokeMessage, setPokeMessage] = useState<string | null>(null);
 
@@ -102,7 +101,6 @@ export default function Home() {
     const question = q.trim();
     if (!question) return;
     setInputFocused(false);
-    setHoveringExample(false);
     setPokeMessage(null);
     setState({ kind: "loading", question });
     window.scrollTo({ top: 0 });
@@ -126,7 +124,7 @@ export default function Home() {
   const periodo = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
   const loading = state.kind === "loading";
 
-  const isAttentive = inputFocused || draftLength > 0 || hoveringExample;
+  const isAttentive = inputFocused || draftLength > 0;
   const heroMood: TucaMood = isAttentive ? "curious" : "idle";
   const heroLookAt = isAttentive ? "down" : "default";
 
@@ -139,9 +137,6 @@ export default function Home() {
   } else if (hoveringTuca) {
     speechKey = "hover";
     speechText = "Opa! Pode clicar em mim ou mandar sua pergunta.";
-  } else if (hoveringExample) {
-    speechKey = "example";
-    speechText = "Boa escolha! Clique para eu abrir a lupa.";
   } else if (draftLength > 0) {
     speechKey = "typing";
     speechText = "Aperte Enter que eu busco nos dados.";
@@ -230,26 +225,6 @@ export default function Home() {
                 {` · ${periodo}`}
               </p>
             </section>
-
-            {meta && meta.exemplos.length > 0 && (
-              <section aria-label="Exemplos de perguntas" className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-                {meta.exemplos.map(({ pergunta }) => (
-                  <button
-                    key={pergunta}
-                    type="button"
-                    onClick={() => submit(pergunta)}
-                    onPointerEnter={() => setHoveringExample(true)}
-                    onPointerLeave={() => setHoveringExample(false)}
-                    onFocus={() => setHoveringExample(true)}
-                    onBlur={() => setHoveringExample(false)}
-                    className="group flex items-center justify-between gap-3 rounded-xl border border-border/65 bg-card/55 px-3.5 py-2.5 text-left text-xs leading-snug text-foreground/90 transition-all hover:border-border hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[13px]"
-                  >
-                    <span>{pergunta}</span>
-                    <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden="true" />
-                  </button>
-                ))}
-              </section>
-            )}
           </div>
         ) : (
           <div className="mx-auto w-full max-w-3xl">
