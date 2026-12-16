@@ -6,9 +6,10 @@ services:
     plan: free
     rootDir: backend
     # the database is built at deploy time from the Parquet release (232 MB does not fit in git)
+    # Render installs uv and sets UV_NO_MANAGED_PYTHON itself; env -u drops a stale UV_PYTHON_PREFERENCE,
+    # which a blueprint sync can leave on the service and which uv refuses alongside it
     buildCommand: >-
-      pip install uv &&
-      uv sync --frozen --no-dev &&
+      env -u UV_PYTHON_PREFERENCE uv sync --frozen --no-dev &&
       .venv/bin/python -m pergunte.bootstrap build
       --url https://github.com/fernandoludvig/pergunte-ao-orcamento/releases/download/data-2026-11
     startCommand: .venv/bin/uvicorn pergunte.api:app --host 0.0.0.0 --port $PORT
@@ -32,6 +33,3 @@ services:
         value: 256MB
       - key: PYTHON_VERSION
         value: 3.12.8
-      # keep the venv on the system Python Render provides, so it survives from build to runtime
-      - key: UV_PYTHON_PREFERENCE
-        value: only-system
