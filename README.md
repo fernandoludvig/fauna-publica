@@ -1,13 +1,13 @@
-# Fauna Pública (Pergunte ao Orçamento + Onça)
+# Fauna Pública (Tuca + Pinta)
 
-**Live: https://pergunte-ao-orcamento.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
+**Live: https://fauna-publica.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
 
-**Fauna Pública** brings together two read-only text-to-SQL agents over Brazilian federal open data:
+**Fauna Pública** brings together two read-only text-to-SQL agents over Brazilian federal open data, with full **Portuguese and English (PT/EN)** support:
 
 - **Tuca** (toucan chick with a magnifying glass, `web/public/tuca*.webp`) — federal budget execution (`despesas`, 3.1M rows, Jan/2023–Nov/2026, Portal da Transparência/CGU).
-- **Onça** (jaguar cub with a hard hat and magnifying glass, `web/public/onca*.webp`) — federal public works (`Obrasgov` public API), especially stalled works (*obras paralisadas*), cross-referenced with CGU daily expense payments (`obra → empenho → pagamento`).
+- **Pinta** (jaguar cub with a hard hat and clipboard, `web/public/onca*.webp`, backend agent key `onca`) — stalled Brazilian federal public works (`Obrasgov` public API): all 856 currently stalled works (`situacao = 'Paralisada'`), full stoppage history (7,297 records), municipalities, physical progress, and linked commitments (*empenhos*).
 
-A reception router (`LLM.route`) dispatches questions automatically between **Tuca**, **Onça**, or **out of scope**, or visitors can pick an agent directly in the UI. Every answer returns the number, a neutral explanation, a chart or table, and the exact SQL, attempts, and cost.
+A reception router (`LLM.route`) dispatches questions automatically between **Tuca**, **Pinta**, or **out of scope**, or visitors can pick an agent directly in the UI (or click either mascot). Every answer returns the number, a neutral explanation, a chart or table, and the exact SQL, attempts, and cost.
 
 Under each agent is the same bounded LangGraph loop: write DuckDB SQL, validate it in code (`sqlguard` per-agent table allowlist), execute read-only, feed errors back, and **stop after three attempts**. The loop bound, the read-only SQL gate, and the daily spend cap are the engineering; the model is the easy part.
 
@@ -169,18 +169,18 @@ that the budget reservation was below the real worst case (US$ 0.006 reserved ag
 up to US$ 0.012), and that the cap was not atomic across worker processes. All three
 are fixed with tests.
 
-## Onça — Federal Public Works & Payment Cross-Join
+## Pinta (`onca`) — Stalled Federal Public Works
 
-**Positioning:** *"Quanto já foi pago em obras que estão paradas, onde e por quê — com o SQL e a fonte de cada número."*
+**v1 scope:** all **856 currently stalled** federal public works (`situacao = 'Paralisada'`, Obrasgov), their full stoppage/cancellation history (7,297 records), municipalities, physical progress, and linked commitments (*empenhos*). Actual payment cross-joins (`pagamentos_obra`) are wired end-to-end in code and planned for v2 (exploring the free Portal da Transparência API as a lighter alternative to daily ZIP downloads); in v1, Pinta transparently answers *"o valor pago ainda não está disponível nesta versão"* without showing misleading zeros.
 
 ### Sources & tables
 
 1. **Obrasgov public API** (`https://api-publica.obrasgov.gestao.gov.br/obras`, no key, daily updates, `pagina` 1-based, `tamanho_da_pagina` up to 100):
-   - Loaded via resumable CLI `uv run python -m pergunte.obras_load --db data/orcamento.duckdb` into:
+   - Loaded via resumable CLI `uv run python -m pergunte.obras_load --db data/orcamento.duckdb --apenas-paralisadas` (or without the flag for all 156,930 works) into:
      `obras`, `obras_municipios`, `paralisacoes`, `execucao_fisica` (latest per work), `empenhos_obra`, and `obras_carga`.
    - Note: the legacy `api.obrasgov.gestao.gov.br` endpoint sits behind a Cloudflare challenge and is never used.
-2. **CGU daily expense ZIPs** (`.../saida/despesas/AAAAMMDD_Despesas.zip`, Jan/2023–Nov/2026):
-   - Loaded via resumable CLI `uv run python -m pergunte.pagamentos_load --db data/orcamento.duckdb --desde 2023-01-01 --ate 2026-11-30` (5 s pause, stops cleanly on 403/405/429 and resumes from `pagamentos_carga`).
+2. **CGU daily expense ZIPs (optional / v2)** (`.../saida/despesas/AAAAMMDD_Despesas.zip`, Jan/2023–Nov/2026):
+   - Supported via resumable CLI `uv run python -m pergunte.pagamentos_load --db data/orcamento.duckdb --desde 2023-01-01 --ate 2026-11-30` (5 s pause, stops cleanly on 403/405/429 and resumes from `pagamentos_carga`).
    - Joins `Código Empenho` (`ug = codigo[:6]`, `numero = codigo[11:]`) against `empenhos_obra`, storing only matching rows in `pagamentos_obra` and `empenhos_cgu`.
 
 ### Traps & mandatory coverage rule (`backend/pergunte/schema_onca.md`)
@@ -188,7 +188,7 @@ are fixed with tests.
 - **`eixos_tipos` is wrong on many FNDE works:** schools appear tagged as *"Infraestrutura Hídrica, Portos, Hidrovia / Dragagem"*. Area classification filters by `orgao` and `nome`, not `eixo`/`tipo`.
 - **"Paralisada agora" vs. "já foi paralisada":** currently stalled = `obras.situacao = 'Paralisada'`; ever stalled = present in `paralisacoes`.
 - **Multiple municipalities / rows per work:** never sum `obras.valor_previsto` after joining `obras_municipios`, `paralisacoes`, `empenhos_obra`, or `pagamentos_obra` without deduplicating by `obras.id`.
-- **Mandatory payment coverage:** every payment total must include `obras_com_pagamento`, `total_obras`, and the CGU payment window (Jan/2023–Nov/2026). Answers stay strictly neutral and descriptive (no accusations, no personal data / CPF).
+- **Mandatory payment coverage:** whenever `pagamentos_obra` is populated, every payment total must include `obras_com_pagamento`, `total_obras`, and the CGU payment window (Jan/2023–Nov/2026). Answers stay strictly neutral and descriptive (no accusations, no personal data / CPF).
 
 ### Onça & router evaluations
 

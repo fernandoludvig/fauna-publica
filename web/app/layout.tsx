@@ -18,8 +18,24 @@ const mono = JetBrains_Mono({
 const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;var l=localStorage.getItem("idioma");if(l==="en"||l==="pt"){document.documentElement.dataset.lang=l;document.documentElement.lang=l==="en"?"en":"pt-BR"}}catch(e){}`;
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://fauna-publica.vercel.app"),
   title: "Fauna Pública · Orçamento e Obras Federais",
-  description: "Pergunte em português sobre os gastos do governo federal (Tuca) e obras públicas federais paradas (Pinta), com o SQL e a fonte de cada número.",
+  description: "Pergunte sobre gastos do governo federal (Tuca) e obras públicas federais paradas (Pinta), com o SQL e a fonte de cada número.",
+  openGraph: {
+    title: "Fauna Pública · Orçamento e Obras Federais",
+    description: "Pergunte sobre gastos do governo federal (Tuca) e obras públicas federais paradas (Pinta), com o SQL e a fonte de cada número.",
+    url: "https://fauna-publica.vercel.app",
+    siteName: "Fauna Pública",
+    locale: "pt_BR",
+    type: "website",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Fauna Pública — Tuca e Pinta" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Fauna Pública · Orçamento e Obras Federais",
+    description: "Pergunte sobre gastos do governo federal (Tuca) e obras públicas federais paradas (Pinta), com o SQL e a fonte de cada número.",
+    images: ["/og-image.png"],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
