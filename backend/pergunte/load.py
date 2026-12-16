@@ -7,6 +7,7 @@ Only the download server is used; the portal pages sit behind a bot check.
 import argparse
 import csv
 import io
+import time
 import zipfile
 from datetime import date, datetime
 from decimal import Decimal
@@ -142,13 +143,19 @@ def load_csv(con: duckdb.DuckDBPyConnection, path: Path) -> int:
     return n
 
 
+class Blocked(Exception):
+    pass
+
+
 def download_month(ano_mes: str, dest: Path) -> Path | None:
     """Download and unzip one month. Returns the CSV path, or None if the month does not exist."""
     url = URL.format(ano_mes=ano_mes)
     with httpx.Client(follow_redirects=True, timeout=120, headers={"User-Agent": "pergunte-ao-orcamento/0.1"}) as client:
         resp = client.get(url)
-    if resp.status_code in (403, 404):
+    if resp.status_code == 404:
         return None
+    if resp.status_code in (403, 405, 429):
+        raise Blocked(f"{ano_mes}: server answered {resp.status_code}; it blocks bursts of downloads, try again later")
     resp.raise_for_status()
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
@@ -170,25 +177,39 @@ def _months_from(desde: str):
             ano, mes = ano + 1, 1
 
 
+def _has_carga(con) -> bool:
+    return bool(con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'carga'").fetchone()[0])
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Load federal spending into DuckDB")
     p.add_argument("--db", type=Path, default=Path("data/orcamento.duckdb"))
     p.add_argument("--desde", default="2023-01")
     p.add_argument("--tmp", type=Path, default=Path("data/raw"))
+    p.add_argument("--recarregar", action="store_true", help="download months already loaded again")
+    p.add_argument("--pause", type=float, default=5.0, help="seconds between downloads; the server blocks bursts")
     args = p.parse_args()
     args.db.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(args.db))
     today = date.today()
+    loaded = {m.strftime("%Y%m") for (m,) in con.execute("SELECT mes FROM carga").fetchall()} if _has_carga(con) else set()
     for ano_mes in _months_from(args.desde):
+        if ano_mes in loaded and not args.recarregar:
+            continue
         if (int(ano_mes[:4]), int(ano_mes[4:])) > (today.year, today.month):
             break
-        csv_path = download_month(ano_mes, args.tmp)
+        try:
+            csv_path = download_month(ano_mes, args.tmp)
+        except Blocked as e:
+            print(e)
+            break
         if csv_path is None:
             print(f"{ano_mes}: not published yet, stopping")
             break
         n = load_csv(con, csv_path)
         csv_path.unlink()
         print(f"{ano_mes}: {n} rows")
+        time.sleep(args.pause)
     con.close()
 
 
