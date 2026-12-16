@@ -150,11 +150,20 @@ export default function Home() {
     return () => window.clearTimeout(t);
   }, [pokeMessage]);
 
+  function goHome() {
+    setState({ kind: "idle" });
+    setDraftLength(0);
+    setInputFocused(false);
+    setHoveringMascot(null);
+    setPokeMessage(null);
+  }
+
   async function submit(q: string, overrideAgent?: SelectedAgent) {
     const question = q.trim();
     if (!question) return;
     const target = overrideAgent ?? selected;
     setInputFocused(false);
+    setDraftLength(0);
     setPokeMessage(null);
     setShowExamples(false);
     setState({ kind: "loading", question, requested: target });
@@ -261,7 +270,7 @@ export default function Home() {
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:h-16 sm:px-6">
           <button
             type="button"
-            onClick={() => setState({ kind: "idle" })}
+            onClick={goHome}
             className="flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ir para a página inicial da Fauna Pública"
           >
@@ -406,7 +415,7 @@ export default function Home() {
               state={state}
               selected={selected}
               onSelectAgent={setSelected}
-              onBack={() => setState({ kind: "idle" })}
+              onBack={goHome}
               onAsk={(q) => submit(q)}
               loading={loading}
             />
