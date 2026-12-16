@@ -1,27 +1,38 @@
-const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
+import type { Lang } from "./i18n";
 
-/** "R$ 187,3 bi" style for big amounts, full currency for small ones. */
-export function compactBRL(v: number): string {
+const brlPt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
+const brlEn = new Intl.NumberFormat("en-US", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
+
+function localeFor(lang: Lang): string {
+  return lang === "en" ? "en-US" : "pt-BR";
+}
+
+/** "R$ 187,3 bi" (PT) or "R$ 187.3B" (EN) for big amounts, full currency for small ones. */
+export function compactBRL(v: number, lang: Lang = "pt"): string {
   const abs = Math.abs(v);
+  const locale = localeFor(lang);
+  const units = lang === "en" ? ["T", "B", "M", "K"] : [" tri", " bi", " mi", " mil"];
   const fmt = (n: number, unit: string) =>
-    `R$ ${n.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: n < 10 ? 1 : 0 })} ${unit}`;
-  if (abs >= 1e12) return fmt(v / 1e12, "tri");
-  if (abs >= 1e9) return fmt(v / 1e9, "bi");
-  if (abs >= 1e6) return fmt(v / 1e6, "mi");
-  if (abs >= 1e3) return fmt(v / 1e3, "mil");
-  return brl.format(v);
+    `R$ ${n.toLocaleString(locale, { maximumFractionDigits: 1, minimumFractionDigits: n < 10 ? 1 : 0 })}${unit}`;
+  if (abs >= 1e12) return fmt(v / 1e12, units[0]);
+  if (abs >= 1e9) return fmt(v / 1e9, units[1]);
+  if (abs >= 1e6) return fmt(v / 1e6, units[2]);
+  if (abs >= 1e3) return fmt(v / 1e3, units[3]);
+  return fullBRL(v, lang);
 }
 
-export function fullBRL(v: number): string {
-  return brl.format(v);
+export function fullBRL(v: number, lang: Lang = "pt"): string {
+  return (lang === "en" ? brlEn : brlPt).format(v);
 }
 
-const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MESES_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MESES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "2024-11" -> "nov/24" */
-export function monthLabel(v: string): string {
+/** "2024-11" -> "nov/24" (PT) or "Nov/24" (EN) */
+export function monthLabel(v: string, lang: Lang = "pt"): string {
   const [y, m] = v.split("-");
-  return `${MESES[Number(m) - 1]}/${y.slice(2)}`;
+  const names = lang === "en" ? MESES_EN : MESES_PT;
+  return `${names[Number(m) - 1]}/${y.slice(2)}`;
 }
 
 export type ValueUnit = "brl" | "percent" | "number";
@@ -46,31 +57,33 @@ export function isMoneyColumn(name: string, sql?: string | null): boolean {
   return detectUnit(name, sql) === "brl";
 }
 
-export function compactNumber(v: number): string {
+export function compactNumber(v: number, lang: Lang = "pt"): string {
   const abs = Math.abs(v);
+  const locale = localeFor(lang);
+  const units = lang === "en" ? ["B", "M"] : [" bi", " mi"];
   const fmt = (n: number, unit: string) =>
-    `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: n < 10 ? 1 : 0 })} ${unit}`;
-  if (abs >= 1e9) return fmt(v / 1e9, "bi");
-  if (abs >= 1e6) return fmt(v / 1e6, "mi");
-  return v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+    `${n.toLocaleString(locale, { maximumFractionDigits: 1, minimumFractionDigits: n < 10 ? 1 : 0 })}${unit}`;
+  if (abs >= 1e9) return fmt(v / 1e9, units[0]);
+  if (abs >= 1e6) return fmt(v / 1e6, units[1]);
+  return v.toLocaleString(locale, { maximumFractionDigits: 1 });
 }
 
-export function formatCompact(v: number, unit: ValueUnit): string {
-  if (unit === "brl") return compactBRL(v);
-  if (unit === "percent") return `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
-  return compactNumber(v);
+export function formatCompact(v: number, unit: ValueUnit, lang: Lang = "pt"): string {
+  if (unit === "brl") return compactBRL(v, lang);
+  if (unit === "percent") return `${v.toLocaleString(localeFor(lang), { maximumFractionDigits: 1 })}%`;
+  return compactNumber(v, lang);
 }
 
-export function formatFull(v: number, unit: ValueUnit): string {
-  if (unit === "brl") return fullBRL(v);
-  if (unit === "percent") return `${v.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
-  return v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+export function formatFull(v: number, unit: ValueUnit, lang: Lang = "pt"): string {
+  if (unit === "brl") return fullBRL(v, lang);
+  if (unit === "percent") return `${v.toLocaleString(localeFor(lang), { maximumFractionDigits: 2 })}%`;
+  return v.toLocaleString(localeFor(lang), { maximumFractionDigits: 2 });
 }
 
-export function cell(v: unknown, column: string, sql?: string | null): string {
+export function cell(v: unknown, column: string, sql?: string | null, lang: Lang = "pt"): string {
   if (typeof v === "number") {
     if (YEAR_COL.test(column)) return String(v);
-    return formatFull(v, detectUnit(column, sql));
+    return formatFull(v, detectUnit(column, sql), lang);
   }
   if (v === null || v === undefined || v === "") return "—";
   return String(v);

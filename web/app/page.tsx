@@ -3,19 +3,19 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle, ArrowLeft, ArrowUp, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronUp, Copy,
-  ExternalLink, HelpCircle, Info, Loader2, Moon, Search, Sparkles, Sun, Table as TableIcon, Terminal,
+  ExternalLink, Globe, HelpCircle, Info, Loader2, Moon, Search, Sparkles, Sun, Table as TableIcon, Terminal,
 } from "lucide-react";
 import { BarChart, LineChart } from "./Chart";
 import { Onca, preloadOncaAssets } from "./Onca";
 import { Tuca, preloadTucaAssets, type TucaMood } from "./Tuca";
 import { cell, detectUnit, formatCompact, formatFull } from "@/lib/format";
+import { MESSAGES, type Lang } from "@/lib/i18n";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ??
   (process.env.NODE_ENV === "production" ? "https://pergunte-ao-orcamento-api.onrender.com" : "http://localhost:8000");
 const REPO = "https://github.com/fernandoludvig/pergunte-ao-orcamento";
 const MAX_CHARS = 300;
-const MAX_ATTEMPTS = 3;
 
 type AgentKey = "tuca" | "onca";
 type SelectedAgent = "auto" | AgentKey;
@@ -40,6 +40,7 @@ type AgentMeta = {
   periodo: { inicio?: string; fim?: string; atualizado_em?: string };
   registros: number;
   exemplos: { categoria: string; pergunta: string }[];
+  exemplos_en?: { categoria: string; pergunta: string }[];
 };
 
 type Meta = {
@@ -56,50 +57,21 @@ type State =
   | { kind: "answer"; question: string; answer: Answer; id: number }
   | { kind: "error"; question: string; message: string; requested: SelectedAgent };
 
-const ERRORS: Record<string, string> = {
-  limite_diario_visitante: "Você chegou ao limite de perguntas de hoje. Volte amanhã.",
-  teto_diario: "O site atingiu o limite diário de uso da IA. Perguntas já respondidas hoje continuam funcionando; novas voltam amanhã.",
-  pergunta_invalida: `Escreva uma pergunta de até ${MAX_CHARS} caracteres.`,
-};
-
-const TUCA_POKE_LINES = [
-  "Lupa pronta! O que vamos investigar no orçamento?",
-  "Haha, faz cócegas nas penas!",
-  "Me pergunte sobre saúde, educação ou emendas.",
-  "Consulto milhões de registros do Portal da Transparência.",
-];
-
-const ONCA_POKE_LINES = [
-  "Capacete firme! Vamos checar as obras federais?",
-  "Haha, cuidado com as manchinhas!",
-  "Me pergunte sobre obras paradas, motivos e execução física.",
-  "Acompanho os dados do Obrasgov e pagamentos da CGU.",
-];
-
-const LOADING_STEPS: Record<SelectedAgent, string[]> = {
-  auto: [
-    "Encaminhando sua pergunta para o morador certo…",
-    "Gerando e validando a consulta SQL…",
-    "Conferindo os números na base…",
-    "Organizando a resposta…",
-  ],
-  tuca: [
-    "Lendo sua pergunta e ajustando a lupa…",
-    "Gerando a consulta SQL no orçamento federal…",
-    "Validando e conferindo os números…",
-    "Organizando a resposta…",
-  ],
-  onca: [
-    "Abrindo os registros de obras federais…",
-    "Gerando a consulta SQL no Obrasgov…",
-    "Conferindo situação, paralisações e cobertura…",
-    "Organizando a resposta…",
-  ],
-};
-
 const mes = (v: string) => v.replace("-", "/");
-const milhoes = (n: number) => `${(n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} milhões`;
-const milhares = (n: number) => n.toLocaleString("pt-BR");
+
+function subscribeLang(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-lang"] });
+  return () => observer.disconnect();
+}
+
+function getLangSnapshot(): Lang {
+  return document.documentElement.dataset.lang === "en" ? "en" : "pt";
+}
+
+function useLang(): Lang {
+  return useSyncExternalStore(subscribeLang, getLangSnapshot, () => "pt");
+}
 
 function headerMoodFor(state: State): TucaMood {
   if (state.kind === "loading") return "thinking";
@@ -111,23 +83,28 @@ function headerMoodFor(state: State): TucaMood {
   return "idle";
 }
 
-function extractCoverageNote(answer: Answer): string | null {
+function extractCoverageNote(answer: Answer, lang: Lang): string | null {
   const cols = answer.columns.map((c) => c.toLowerCase());
   const withPayIdx = cols.findIndex((c) => c.includes("obras_com_pagamento") || c.includes("com_pagamento"));
   const totalIdx = cols.findIndex((c) => c === "total_obras" || c === "obras_total" || c.includes("obras_do_grupo"));
+  const locale = lang === "en" ? "en-US" : "pt-BR";
   if (withPayIdx >= 0 && totalIdx >= 0 && answer.rows.length > 0) {
     const withPay = answer.rows.reduce((acc, r) => acc + (typeof r[withPayIdx] === "number" ? Number(r[withPayIdx]) : 0), 0);
     const total = answer.rows.reduce((acc, r) => acc + (typeof r[totalIdx] === "number" ? Number(r[totalIdx]) : 0), 0);
     if (total > 0) {
-      return `Cobertura dos pagamentos: encontrados para ${withPay.toLocaleString("pt-BR")} de ${total.toLocaleString("pt-BR")} obras (pagamentos CGU de jan/2023 em diante).`;
+      return lang === "en"
+        ? `Payment coverage: payments found for ${withPay.toLocaleString(locale)} of ${total.toLocaleString(locale)} projects (CGU payments from Jan/2023 onward).`
+        : `Cobertura dos pagamentos: encontrados para ${withPay.toLocaleString(locale)} de ${total.toLocaleString(locale)} obras (pagamentos CGU de jan/2023 em diante).`;
     }
   }
-  const match = answer.text.match(/[^.]*pagamentos? encontrados? para[^.]*\./i);
+  const match = answer.text.match(/[^.]*(?:pagamentos? encontrados? para|payments? found for)[^.]*\./i);
   if (match) return match[0].trim();
   return null;
 }
 
 export default function Home() {
+  const lang = useLang();
+  const t = MESSAGES[lang];
   const [state, setState] = useState<State>({ kind: "idle" });
   const [meta, setMeta] = useState<Meta | null>(null);
   const [selected, setSelected] = useState<SelectedAgent>("auto");
@@ -180,7 +157,7 @@ export default function Home() {
     setState({ kind: "loading", question, requested: target });
     window.scrollTo({ top: 0 });
     try {
-      const payload: { question: string; agente?: AgentKey } = { question };
+      const payload: { question: string; agente?: AgentKey; idioma: Lang } = { question, idioma: lang };
       if (target !== "auto") payload.agente = target;
       const r = await fetch(`${API}/api/ask`, {
         method: "POST",
@@ -189,7 +166,8 @@ export default function Home() {
       });
       const body = await r.json();
       if (!r.ok) {
-        setState({ kind: "error", question, message: ERRORS[body.error] ?? "Algo deu errado. Tente de novo.", requested: target });
+        const errKey = body.error as keyof typeof t.errors;
+        setState({ kind: "error", question, message: t.errors[errKey] ?? t.errors.generic, requested: target });
         return;
       }
       setState({ kind: "answer", question, answer: body, id: Date.now() });
@@ -197,7 +175,7 @@ export default function Home() {
       setState({
         kind: "error",
         question,
-        message: "Não consegui falar com o servidor. Tente de novo em instantes.",
+        message: t.errors.network,
         requested: target,
       });
     }
@@ -206,78 +184,72 @@ export default function Home() {
   const loading = state.kind === "loading";
   const tucaMeta = meta?.agentes?.tuca;
   const oncaMeta = meta?.agentes?.onca;
-  const periodoTuca = meta ? `${mes(meta.periodo.inicio)} a ${mes(meta.periodo.fim)}` : "2023 em diante";
+  const locale = lang === "en" ? "en-US" : "pt-BR";
+  const periodoTuca = meta
+    ? t.provenanceRange(mes(meta.periodo.inicio), mes(meta.periodo.fim))
+    : t.provenancePeriodFallback;
 
   const isAttentive = inputFocused || draftLength > 0;
   const heroMood: TucaMood = isAttentive ? "curious" : "idle";
   const heroLookAt = isAttentive ? "down" : "default";
 
-  let speechKey = `${selected}-default`;
-  let speechText =
+  let speechKey = `${lang}-${selected}-default`;
+  let speechText: string =
     selected === "tuca"
-      ? "Oi! Pergunte onde o dinheiro do orçamento federal foi parar."
+      ? t.speechDefaultTuca
       : selected === "onca"
-        ? "Oi! Eu sou a Pinta. Pergunte sobre obras públicas federais e obras paradas."
-        : "Clique no Tuca ou na Pinta — ou pergunte aqui direto.";
+        ? t.speechDefaultPinta
+        : t.speechDefaultAuto;
 
   if (pokeMessage) {
     speechKey = pokeMessage;
     speechText = pokeMessage;
   } else if (hoveringMascot === "tuca") {
-    speechKey = `hover-tuca-${selected}`;
-    speechText =
-      selected === "auto"
-        ? "Clique em mim para abrir o chat sobre gastos federais!"
-        : "Tuca na escuta! Pergunte sobre despesas do orçamento federal.";
+    speechKey = `${lang}-hover-tuca-${selected}`;
+    speechText = selected === "auto" ? t.speechHoverTucaAuto : t.speechHoverTuca;
   } else if (hoveringMascot === "onca") {
-    speechKey = `hover-onca-${selected}`;
-    speechText =
-      selected === "auto"
-        ? "Clique em mim para abrir o chat sobre obras paralisadas!"
-        : "Pinta na área! Pergunte sobre obras federais e paralisações.";
+    speechKey = `${lang}-hover-onca-${selected}`;
+    speechText = selected === "auto" ? t.speechHoverPintaAuto : t.speechHoverPinta;
   } else if (draftLength > 0) {
-    speechKey = "typing";
-    speechText = "Aperte Enter que a gente busca nos dados.";
+    speechKey = `${lang}-typing`;
+    speechText = t.speechTyping;
   } else if (inputFocused) {
-    speechKey = "focus";
-    speechText =
-      selected === "onca"
-        ? "Tô ouvindo — qual obra ou estado você quer investigar?"
-        : "Tô ouvindo — o que você quer investigar?";
+    speechKey = `${lang}-focus`;
+    speechText = selected === "onca" ? t.speechFocusPinta : t.speechFocusTuca;
   }
 
   function handlePoke(who: AgentKey, count: number, mood: TucaMood) {
     if (mood === "confused") {
-      setPokeMessage(who === "onca" ? "Ei, calma aí que o capacete gira! 😅" : "Ei, calma aí que eu fico tonto! 😅");
+      setPokeMessage(who === "onca" ? t.dizzyPinta : t.dizzyTuca);
       return;
     }
-    const lines = who === "onca" ? ONCA_POKE_LINES : TUCA_POKE_LINES;
+    const lines = who === "onca" ? t.pintaPokeLines : t.tucaPokeLines;
     setPokeMessage(lines[(count - 1) % lines.length]);
   }
 
+  const tucaExamples = (lang === "en" ? tucaMeta?.exemplos_en : tucaMeta?.exemplos) ?? meta?.exemplos ?? [];
+  const oncaExamples = (lang === "en" ? oncaMeta?.exemplos_en : oncaMeta?.exemplos) ?? [];
   const examplesForTab =
     selected === "onca"
-      ? oncaMeta?.exemplos ?? []
+      ? oncaExamples
       : selected === "tuca"
-        ? tucaMeta?.exemplos ?? meta?.exemplos ?? []
-        : [
-            ...(tucaMeta?.exemplos?.slice(0, 2) ?? meta?.exemplos?.slice(0, 2) ?? []),
-            ...(oncaMeta?.exemplos?.slice(0, 2) ?? []),
-          ];
+        ? tucaExamples
+        : [...tucaExamples.slice(0, 2), ...oncaExamples.slice(0, 2)];
 
   const placeholder =
     selected === "onca"
-      ? "Ex.: Quantas obras estão paralisadas no Maranhão?"
+      ? t.placeholderPinta
       : selected === "tuca"
-        ? "Ex.: Quanto o Ministério da Saúde pagou em 2024?"
-        : "Ex.: Quanto a Saúde pagou em 2024? Ou: obras paradas no MA?";
+        ? t.placeholderTuca
+        : t.placeholderAuto;
 
+  const worksCount = oncaMeta?.registros ? oncaMeta.registros.toLocaleString(locale) : undefined;
   const provenanceText =
     selected === "onca"
-      ? `Obrasgov${oncaMeta?.registros ? ` · ${milhares(oncaMeta.registros)} obras` : ""}${oncaMeta?.periodo?.atualizado_em ? ` · atualizado em ${oncaMeta.periodo.atualizado_em}` : ""}`
+      ? t.provenanceOnca(worksCount, oncaMeta?.periodo?.atualizado_em)
       : selected === "tuca"
-        ? `Portal da Transparência (CGU)${meta ? ` · ${milhoes(meta.registros)} de despesas` : ""} · ${periodoTuca}`
-        : `CGU (${periodoTuca}) · Obrasgov${oncaMeta?.registros ? ` (${milhares(oncaMeta.registros)} obras)` : ""}`;
+        ? t.provenanceTuca(meta ? t.millionsLabel(meta.registros) : undefined, periodoTuca)
+        : t.provenanceAuto(periodoTuca, worksCount);
 
   const activeHeaderMood = headerMoodFor(state);
 
@@ -289,13 +261,13 @@ export default function Home() {
             type="button"
             onClick={goHome}
             className="flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Ir para a página inicial da Fauna Pública"
+            aria-label={t.goHomeAria}
           >
             <span className="flex items-center -space-x-2">
               <Tuca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
               <Onca size={32} mood={activeHeaderMood} className="ring-2 ring-background" />
             </span>
-            <span className="text-[15px] font-bold tracking-tight">Fauna Pública</span>
+            <span className="text-[15px] font-bold tracking-tight">{t.brand}</span>
           </button>
           <div className="flex items-center gap-1">
             <a
@@ -304,11 +276,12 @@ export default function Home() {
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:text-sm"
             >
-              <span>Código</span>
+              <span>{t.code}</span>
               <ExternalLink className="size-3.5" aria-hidden="true" />
-              <span className="sr-only">(abre em nova aba)</span>
+              <span className="sr-only">{t.opensNewTab}</span>
             </a>
-            <ThemeToggle />
+            <LangToggle lang={lang} />
+            <ThemeToggle lang={lang} />
           </div>
         </div>
       </header>
@@ -372,16 +345,16 @@ export default function Home() {
 
               <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-4xl">
                 {selected === "tuca"
-                  ? "Pergunte ao Orçamento"
+                  ? t.heroTitleTuca
                   : selected === "onca"
-                    ? "Investigue Obras Federais"
-                    : "Fauna Pública"}
+                    ? t.heroTitlePinta
+                    : t.heroTitleAuto}
               </h1>
             </section>
 
             <section className="space-y-3">
               <div className="flex justify-center">
-                <AgentTabs selected={selected} onChange={(next) => { setSelected(next); setPokeMessage(null); }} />
+                <AgentTabs selected={selected} onChange={(next) => { setSelected(next); setPokeMessage(null); }} lang={lang} />
               </div>
 
               <QuestionForm
@@ -390,6 +363,7 @@ export default function Home() {
                 placeholder={placeholder}
                 onFocusChange={setInputFocused}
                 onDraftChange={setDraftLength}
+                lang={lang}
               />
 
               <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -403,7 +377,7 @@ export default function Home() {
                       aria-expanded={showExamples}
                       className="inline-flex items-center gap-1 font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-foreground hover:underline"
                     >
-                      <span>{showExamples ? "Ocultar exemplos" : "Ver exemplos"}</span>
+                      <span>{showExamples ? t.hideExamples : t.showExamples}</span>
                     </button>
                   </>
                 )}
@@ -435,6 +409,7 @@ export default function Home() {
               onBack={goHome}
               onAsk={(q) => submit(q)}
               loading={loading}
+              lang={lang}
             />
           </div>
         )}
@@ -442,13 +417,11 @@ export default function Home() {
 
       <footer className="px-4 py-6 sm:px-6">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 border-t border-border/60 pt-5 text-center text-xs text-muted-foreground sm:flex-row sm:text-left">
-          <p>
-            Fauna Pública · Dados abertos da CGU{meta?.baixado_em ? ` (${meta.baixado_em})` : ""} e Obrasgov · Projeto independente · Perguntas registradas sem IP
-          </p>
+          <p>{t.footerText(meta?.baixado_em)}</p>
           <a href={REPO} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
             <span>GitHub</span>
             <ExternalLink className="size-3" aria-hidden="true" />
-            <span className="sr-only">(abre em nova aba)</span>
+            <span className="sr-only">{t.opensNewTab}</span>
           </a>
         </div>
       </footer>
@@ -456,25 +429,52 @@ export default function Home() {
   );
 }
 
-function AgentTabs({ selected, onChange }: { selected: SelectedAgent; onChange: (v: SelectedAgent) => void }) {
+function LangToggle({ lang }: { lang: Lang }) {
+  const t = MESSAGES[lang];
+  function toggle() {
+    const next: Lang = lang === "en" ? "pt" : "en";
+    document.documentElement.dataset.lang = next;
+    document.documentElement.lang = next === "en" ? "en" : "pt-BR";
+    try {
+      localStorage.setItem("idioma", next);
+    } catch {
+      // private mode: the choice lasts for this visit only
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={t.langToggleAria}
+      title={t.langToggleTitle}
+      className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Globe className="size-3.5" aria-hidden="true" />
+      <span>{t.langToggleLabel}</span>
+    </button>
+  );
+}
+
+function AgentTabs({ selected, onChange, lang }: { selected: SelectedAgent; onChange: (v: SelectedAgent) => void; lang: Lang }) {
+  const t = MESSAGES[lang];
   const base =
     "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const active = "bg-card text-foreground shadow-xs ring-1 ring-border/80";
   const idle = "text-muted-foreground hover:text-foreground";
 
   return (
-    <div role="tablist" aria-label="Escolher agente da Fauna Pública" className="inline-flex items-center gap-1 rounded-full bg-secondary/80 p-1">
+    <div role="tablist" aria-label={t.chooseAgentAria} className="inline-flex items-center gap-1 rounded-full bg-secondary/80 p-1">
       <button type="button" role="tab" aria-selected={selected === "auto"} onClick={() => onChange("auto")} className={`${base} ${selected === "auto" ? active : idle}`}>
         <Sparkles className="size-3" aria-hidden="true" />
-        <span>Automático</span>
+        <span>{t.tabAuto}</span>
       </button>
       <button type="button" role="tab" aria-selected={selected === "tuca"} onClick={() => onChange("tuca")} className={`${base} ${selected === "tuca" ? active : idle}`}>
         <Tuca size={18} />
-        <span>Tuca · Orçamento</span>
+        <span>{t.tabTuca}</span>
       </button>
       <button type="button" role="tab" aria-selected={selected === "onca"} onClick={() => onChange("onca")} className={`${base} ${selected === "onca" ? active : idle}`}>
         <Onca size={18} />
-        <span>Pinta · Obras</span>
+        <span>{t.tabPinta}</span>
       </button>
     </div>
   );
@@ -490,7 +490,8 @@ function getThemeSnapshot() {
   return document.documentElement.dataset.theme === "dark";
 }
 
-function ThemeToggle() {
+function ThemeToggle({ lang }: { lang: Lang }) {
+  const t = MESSAGES[lang];
   const dark = useSyncExternalStore(subscribeTheme, getThemeSnapshot, () => null);
   function toggle() {
     const next = dark ? "light" : "dark";
@@ -505,8 +506,8 @@ function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      aria-label={dark ? "Mudar para o modo claro" : "Mudar para o modo escuro"}
-      title={dark ? "Modo claro" : "Modo escuro"}
+      aria-label={dark ? t.lightModeAria : t.darkModeAria}
+      title={dark ? t.lightModeTitle : t.darkModeTitle}
       className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {dark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
@@ -517,16 +518,19 @@ function ThemeToggle() {
 function QuestionForm({
   onSubmit,
   loading,
-  placeholder = "Ex.: Quanto o Ministério da Saúde pagou em 2024?",
+  placeholder,
   onFocusChange,
   onDraftChange,
+  lang,
 }: {
   onSubmit: (q: string) => void;
   loading: boolean;
   placeholder?: string;
   onFocusChange?: (focused: boolean) => void;
   onDraftChange?: (length: number) => void;
+  lang: Lang;
 }) {
+  const t = MESSAGES[lang];
   const [question, setQuestion] = useState("");
   const canSubmit = !loading && question.trim().length > 0;
 
@@ -539,7 +543,7 @@ function QuestionForm({
       className="flex items-center gap-2 rounded-2xl border border-border bg-card p-1.5 pl-4 shadow-[0_6px_28px_rgba(26,25,25,0.06)] transition-all focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/25 dark:shadow-[0_6px_28px_rgba(0,0,0,0.32)]"
     >
       <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <label htmlFor="question-input" className="sr-only">Pergunta para a Fauna Pública</label>
+      <label htmlFor="question-input" className="sr-only">{t.inputLabel}</label>
       <input
         id="question-input"
         value={question}
@@ -551,7 +555,7 @@ function QuestionForm({
         onBlur={() => onFocusChange?.(false)}
         maxLength={MAX_CHARS}
         disabled={loading}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t.placeholderTuca}
         autoComplete="off"
         className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/75 sm:h-11 sm:text-[15px]"
       />
@@ -563,7 +567,7 @@ function QuestionForm({
       <button
         type="submit"
         disabled={!canSubmit}
-        aria-label="Perguntar"
+        aria-label={t.askButton}
         className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-40 sm:h-11"
       >
         {loading ? (
@@ -571,16 +575,17 @@ function QuestionForm({
         ) : (
           <ArrowUp className="size-4" aria-hidden="true" />
         )}
-        <span className="hidden sm:inline">{loading ? "Buscando" : "Perguntar"}</span>
+        <span className="hidden sm:inline">{loading ? t.searchingButton : t.askButton}</span>
       </button>
     </form>
   );
 }
 
-function LoadingCard({ question, requested }: { question: string; requested: SelectedAgent }) {
+function LoadingCard({ question, requested, lang }: { question: string; requested: SelectedAgent; lang: Lang }) {
+  const t = MESSAGES[lang];
   const [step, setStep] = useState(0);
   const [nudge, setNudge] = useState<string | null>(null);
-  const steps = LOADING_STEPS[requested];
+  const steps = t.loadingSteps[requested];
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -591,8 +596,8 @@ function LoadingCard({ question, requested }: { question: string; requested: Sel
 
   useEffect(() => {
     if (!nudge) return;
-    const t = window.setTimeout(() => setNudge(null), 1800);
-    return () => window.clearTimeout(t);
+    const tId = window.setTimeout(() => setNudge(null), 1800);
+    return () => window.clearTimeout(tId);
   }, [nudge]);
 
   const statusText = nudge ?? steps[step];
@@ -603,20 +608,20 @@ function LoadingCard({ question, requested }: { question: string; requested: Sel
         <Onca
           size={128}
           mood="thinking"
-          onPoke={() => setNudge("Calma, estou conferindo as obras com a lupa!")}
+          onPoke={() => setNudge(t.loadingNudgePinta)}
           className="h-28 w-28 sm:h-32 sm:w-32"
         />
       ) : requested === "tuca" ? (
         <Tuca
           size={128}
           mood="thinking"
-          onPoke={() => setNudge("Calma, estou conferindo os números com a lupa!")}
+          onPoke={() => setNudge(t.loadingNudgeTuca)}
           className="h-28 w-28 sm:h-32 sm:w-32"
         />
       ) : (
         <div className="flex items-end justify-center gap-2">
-          <Tuca size={108} mood="thinking" onPoke={() => setNudge("A gente já está conferindo!")} className="h-24 w-24 sm:h-28 sm:w-28" />
-          <Onca size={108} mood="thinking" onPoke={() => setNudge("A gente já está conferindo!")} className="h-24 w-24 sm:h-28 sm:w-28" />
+          <Tuca size={108} mood="thinking" onPoke={() => setNudge(t.loadingNudgeAuto)} className="h-24 w-24 sm:h-28 sm:w-28" />
+          <Onca size={108} mood="thinking" onPoke={() => setNudge(t.loadingNudgeAuto)} className="h-24 w-24 sm:h-28 sm:w-28" />
         </div>
       )}
       <div className="max-w-lg space-y-1.5">
@@ -636,6 +641,7 @@ function ResultView({
   onBack,
   onAsk,
   loading,
+  lang,
 }: {
   state: Exclude<State, { kind: "idle" }>;
   selected: SelectedAgent;
@@ -643,7 +649,9 @@ function ResultView({
   onBack: () => void;
   onAsk: (q: string) => void;
   loading: boolean;
+  lang: Lang;
 }) {
+  const t = MESSAGES[lang];
   return (
     <div className="space-y-6">
       <button
@@ -652,11 +660,11 @@ function ResultView({
         className="-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
-        <span>Voltar</span>
+        <span>{t.back}</span>
       </button>
 
       <section aria-live="polite">
-        {state.kind === "loading" && <LoadingCard question={state.question} requested={state.requested} />}
+        {state.kind === "loading" && <LoadingCard question={state.question} requested={state.requested} lang={lang} />}
         {state.kind === "error" && (
           <Notice
             tone="error"
@@ -667,14 +675,14 @@ function ResultView({
             {state.message}
           </Notice>
         )}
-        {state.kind === "answer" && <ResultCard key={state.id} question={state.question} answer={state.answer} />}
+        {state.kind === "answer" && <ResultCard key={state.id} question={state.question} answer={state.answer} lang={lang} />}
       </section>
 
       <section className="space-y-3 pt-2">
         <div className="flex justify-start">
-          <AgentTabs selected={selected} onChange={onSelectAgent} />
+          <AgentTabs selected={selected} onChange={onSelectAgent} lang={lang} />
         </div>
-        <QuestionForm onSubmit={onAsk} loading={loading} placeholder="Faça outra pergunta…" />
+        <QuestionForm onSubmit={onAsk} loading={loading} placeholder={t.placeholderFollowUp} lang={lang} />
       </section>
     </div>
   );
@@ -717,21 +725,22 @@ function Notice({
   );
 }
 
-function ResultCard({ question, answer }: { question: string; answer: Answer }) {
+function ResultCard({ question, answer, lang }: { question: string; answer: Answer; lang: Lang }) {
+  const t = MESSAGES[lang];
   const [view, setView] = useState<"chart" | "table">(answer.chart === "table" ? "table" : "chart");
   const isOnca = answer.agente === "onca";
   const agentKey: AgentKey = isOnca ? "onca" : "tuca";
 
   if (answer.status === "out_of_scope") {
     return (
-      <Notice tone="warn" agent={agentKey} icon={<HelpCircle className="size-4" aria-hidden="true" />} title="Fora do escopo" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="warn" agent={agentKey} icon={<HelpCircle className="size-4" aria-hidden="true" />} title={t.outOfScopeTitle} footer={<TechnicalTrail answer={answer} lang={lang} />}>
         {answer.text}
       </Notice>
     );
   }
   if (answer.status === "failed") {
     return (
-      <Notice tone="error" agent={agentKey} icon={<AlertCircle className="size-4" aria-hidden="true" />} title="Não foi possível responder" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="error" agent={agentKey} icon={<AlertCircle className="size-4" aria-hidden="true" />} title={t.failedTitle} footer={<TechnicalTrail answer={answer} lang={lang} />}>
         {answer.text}
       </Notice>
     );
@@ -739,7 +748,7 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
   if (!answer.answers_question) {
     // the model said its result answers a different question: show the sentence, never the data
     return (
-      <Notice tone="warn" agent={agentKey} icon={<Info className="size-4" aria-hidden="true" />} title="A base não responde exatamente a isso" footer={<TechnicalTrail answer={answer} />}>
+      <Notice tone="warn" agent={agentKey} icon={<Info className="size-4" aria-hidden="true" />} title={t.mismatchTitle} footer={<TechnicalTrail answer={answer} lang={lang} />}>
         {answer.text}
       </Notice>
     );
@@ -751,7 +760,7 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
   const seriesUnit = detectUnit(answer.columns[1] ?? "", answer.sql);
   const canToggle = answer.chart === "bar" || answer.chart === "line";
   const hasData = answer.rows.length > 0 && answer.chart !== "number";
-  const coverageNote = isOnca ? extractCoverageNote(answer) : null;
+  const coverageNote = isOnca ? extractCoverageNote(answer, lang) : null;
 
   return (
     <article className="space-y-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-7">
@@ -759,14 +768,14 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            {isOnca ? "Respondido pela Pinta" : "Respondido pelo Tuca"}
+            {isOnca ? t.answeredByPinta : t.answeredByTuca}
           </span>
           <span aria-hidden="true">·</span>
-          <span>{isOnca ? "Obrasgov / CGU" : "Portal da Transparência"}</span>
+          <span>{isOnca ? t.sourcePinta : t.sourceTuca}</span>
           {answer.cached && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Cache</span>
+              <span>{t.cacheBadge}</span>
             </>
           )}
         </div>
@@ -777,11 +786,11 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         <div className="rounded-xl bg-secondary/55 px-5 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-col justify-between gap-1.5 sm:flex-row sm:items-baseline">
             <div className="font-mono text-3xl font-bold tracking-tight sm:text-5xl">
-              {formatCompact(hero, heroUnit)}
+              {formatCompact(hero, heroUnit, lang)}
             </div>
             {heroUnit === "brl" && (
               <div className="font-mono text-xs text-muted-foreground">
-                {formatFull(hero, heroUnit)}
+                {formatFull(hero, heroUnit, lang)}
               </div>
             )}
           </div>
@@ -808,28 +817,28 @@ function ResultCard({ question, answer }: { question: string; answer: Answer }) 
         <div className="space-y-3 border-t border-border/60 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">
-              {answer.rows.length} {answer.rows.length === 1 ? "registro" : "registros"}
+              {answer.rows.length} {answer.rows.length === 1 ? t.rowSingular : t.rowPlural}
             </span>
             {canToggle && (
-              <div className="flex items-center rounded-lg bg-muted p-0.5" role="group" aria-label="Forma de visualização">
-                <ViewButton active={view === "chart"} onClick={() => setView("chart")} icon={<BarChart3 className="size-3.5" aria-hidden="true" />} label="Gráfico" />
-                <ViewButton active={view === "table"} onClick={() => setView("table")} icon={<TableIcon className="size-3.5" aria-hidden="true" />} label="Tabela" />
+              <div className="flex items-center rounded-lg bg-muted p-0.5" role="group" aria-label={t.viewModeAria}>
+                <ViewButton active={view === "chart"} onClick={() => setView("chart")} icon={<BarChart3 className="size-3.5" aria-hidden="true" />} label={t.viewChart} />
+                <ViewButton active={view === "table"} onClick={() => setView("table")} icon={<TableIcon className="size-3.5" aria-hidden="true" />} label={t.viewTable} />
               </div>
             )}
           </div>
-          {view === "chart" && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} unit={seriesUnit} />}
-          {view === "chart" && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} unit={seriesUnit} />}
-          {(view === "table" || !canToggle) && <DataTable answer={answer} caption={`Resultados para "${question}"`} />}
+          {view === "chart" && answer.chart === "bar" && <BarChart rows={answer.rows} label={answer.text} unit={seriesUnit} lang={lang} />}
+          {view === "chart" && answer.chart === "line" && <LineChart rows={answer.rows} label={answer.text} unit={seriesUnit} lang={lang} />}
+          {(view === "table" || !canToggle) && <DataTable answer={answer} caption={`${t.tableCaptionPrefix} "${question}"`} lang={lang} />}
           {answer.truncated && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Info className="size-3.5" aria-hidden="true" />
-              Mostrando as primeiras 1.000 linhas.
+              {t.truncatedNote}
             </p>
           )}
         </div>
       )}
 
-      <TechnicalTrail answer={answer} />
+      <TechnicalTrail answer={answer} lang={lang} />
     </article>
   );
 }
@@ -848,7 +857,7 @@ function ViewButton({ active, onClick, icon, label }: { active: boolean; onClick
   );
 }
 
-function DataTable({ answer, caption }: { answer: Answer; caption: string }) {
+function DataTable({ answer, caption, lang }: { answer: Answer; caption: string; lang: Lang }) {
   return (
     <div className="max-h-96 overflow-auto rounded-xl border border-border/70">
       <table className="w-full text-sm">
@@ -867,7 +876,7 @@ function DataTable({ answer, caption }: { answer: Answer; caption: string }) {
             <tr key={i} className="border-t border-border/60 transition-colors hover:bg-muted/35">
               {r.map((v, j) => (
                 <td key={j} className={`px-3 py-2 ${typeof v === "number" ? "text-right font-mono text-xs tabular-nums" : ""}`}>
-                  {cell(v, answer.columns[j], answer.sql)}
+                  {cell(v, answer.columns[j], answer.sql, lang)}
                 </td>
               ))}
             </tr>
@@ -878,11 +887,12 @@ function DataTable({ answer, caption }: { answer: Answer; caption: string }) {
   );
 }
 
-function TechnicalTrail({ answer }: { answer: Answer }) {
+function TechnicalTrail({ answer, lang }: { answer: Answer; lang: Lang }) {
+  const t = MESSAGES[lang];
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const tries = answer.attempts === 1 ? "1 tentativa" : `${answer.attempts} tentativas`;
-  const cost = answer.cached ? "cache" : `US$ ${answer.cost_usd.toFixed(4)}`;
+  const tries = answer.attempts === 1 ? t.attemptSingular : t.attemptPlural(answer.attempts);
+  const cost = answer.cached ? t.cacheCost : `US$ ${answer.cost_usd.toFixed(4)}`;
 
   async function copy() {
     if (!answer.sql) return;
@@ -905,7 +915,7 @@ function TechnicalTrail({ answer }: { answer: Answer }) {
       >
         <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
           <Terminal className="size-3.5" aria-hidden="true" />
-          <span className="font-medium text-foreground">SQL e custo</span>
+          <span className="font-medium text-foreground">{t.sqlAndCost}</span>
           <span aria-hidden="true">·</span>
           <span>{tries}</span>
           <span aria-hidden="true">·</span>
@@ -917,21 +927,21 @@ function TechnicalTrail({ answer }: { answer: Answer }) {
       {open && (
         <div className="space-y-3 border-t border-border/60 p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>DuckDB somente leitura · limite {MAX_ATTEMPTS} tentativas · até 1.000 linhas</span>
+            <span>{t.techNote}</span>
             {answer.sql && (
               <button
                 type="button"
                 onClick={copy}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label="Copiar a consulta SQL"
+                aria-label={t.copySqlAria}
               >
                 {copied ? <Check className="size-3 text-emerald-600" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
-                <span>{copied ? "Copiado" : "Copiar SQL"}</span>
+                <span>{copied ? t.copiedSql : t.copySql}</span>
               </button>
             )}
           </div>
           <pre className="overflow-x-auto rounded-lg border border-border/70 bg-muted/60 p-3 font-mono text-xs leading-relaxed">
-            <code>{answer.sql ?? "Nenhuma consulta foi executada."}</code>
+            <code>{answer.sql ?? t.noQueryExecuted}</code>
           </pre>
         </div>
       )}

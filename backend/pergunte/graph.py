@@ -42,6 +42,7 @@ class AskResult:
 
 class State(TypedDict, total=False):
     question: str
+    idioma: str
     in_scope: bool
     sql: str | None
     previous: list[tuple[str, str]]
@@ -87,6 +88,17 @@ PAGAMENTOS_UNAVAILABLE_TEXT = (
     "O valor pago ainda não está disponível nesta versão. Por enquanto, a Pinta consulta "
     "as obras federais paralisadas (Obrasgov), o histórico de paralisações, o percentual de "
     "execução física, os municípios e os valores previsto e empenhado."
+)
+
+PAGAMENTOS_UNAVAILABLE_TEXT_EN = (
+    "Actual amounts paid are not yet available in this version. For now, Pinta queries "
+    "stalled Brazilian federal public works (Obrasgov), stoppage history, physical progress, "
+    "municipalities, and planned or committed amounts."
+)
+
+ENGLISH_ANSWER_INSTRUCTION = (
+    "IMPORTANT: Respond in clear, natural English. Format BRL amounts in English style "
+    "(e.g., 'R$ 187.3 billion', 'R$ 4.2 million') while keeping Brazilian agency names recognizable."
 )
 
 
@@ -200,23 +212,29 @@ def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_atte
         return {"result": result}
 
     def respond(s: State) -> State:
+        is_en = s.get("idioma") == "en"
         if agent.key == "onca" and "pagamentos_obra" in empty_tables and "pagamentos_obra" in (s.get("sql") or "").lower():
-            return {"text": PAGAMENTOS_UNAVAILABLE_TEXT, "status": "ok", "answers": False, "cost": s["cost"]}
+            msg = PAGAMENTOS_UNAVAILABLE_TEXT_EN if is_en else PAGAMENTOS_UNAVAILABLE_TEXT
+            return {"text": msg, "status": "ok", "answers": False, "cost": s["cost"]}
+        ctx = f"{answer_context}\n\n{ENGLISH_ANSWER_INSTRUCTION}" if is_en else answer_context
         text, answers, usage = _call_answer(
             llm,
             s["question"],
             s["sql"],
             s["result"],
-            context=answer_context,
+            context=ctx,
             prompt=agent.answer_prompt,
         )
         return {"text": text, "status": "ok", "answers": answers, "cost": s["cost"] + usage.cost_usd}
 
     def give_up(s: State) -> State:
+        if s.get("idioma") == "en":
+            return {"text": f"I couldn't answer after {s['attempts']} attempts.", "status": "failed"}
         return {"text": f"Não consegui responder depois de {s['attempts']} tentativas.", "status": "failed"}
 
     def out_of_scope(s: State) -> State:
-        return {"text": agent.out_of_scope_text, "status": "out_of_scope", "sql": None, "attempts": 0}
+        msg = agent.out_of_scope_text_en if s.get("idioma") == "en" else agent.out_of_scope_text
+        return {"text": msg, "status": "out_of_scope", "sql": None, "attempts": 0}
 
     def after_classify(s: State) -> str:
         return "generate" if s["in_scope"] else "out_of_scope"
@@ -239,11 +257,14 @@ def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_atte
     return g.compile()
 
 
-def ask(graph, question: str, callbacks: list | None = None) -> AskResult:
+def ask(graph, question: str, callbacks: list | None = None, idioma: Literal["pt", "en"] = "pt") -> AskResult:
     config = {"recursion_limit": 4 * SAFETY_CEILING + 10}
     if callbacks:
         config["callbacks"] = callbacks
-    s = graph.invoke({"question": question, "previous": [], "attempts": 0, "cost": 0.0}, config=config)
+    s = graph.invoke(
+        {"question": question, "idioma": idioma, "previous": [], "attempts": 0, "cost": 0.0},
+        config=config,
+    )
     result: QueryResult | None = s.get("result")
     answers = s.get("answers", True)
     # a result that answers some other question is not shown: the sentence explains, the data stays out

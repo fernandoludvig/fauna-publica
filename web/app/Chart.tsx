@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { formatCompact, formatFull, monthLabel, type ValueUnit } from "@/lib/format";
+import type { Lang } from "@/lib/i18n";
 
 type Row = (string | number | null)[];
 
-export function BarChart({ rows, label, unit = "brl" }: { rows: Row[]; label: string; unit?: ValueUnit }) {
+export function BarChart({ rows, label, unit = "brl", lang = "pt" }: { rows: Row[]; label: string; unit?: ValueUnit; lang?: Lang }) {
   const values = rows.map((r) => Number(r[1]));
   const max = Math.max(...values.map((v) => Math.abs(v)), 1);
   const [hover, setHover] = useState<number | null>(null);
@@ -19,7 +20,7 @@ export function BarChart({ rows, label, unit = "brl" }: { rows: Row[]; label: st
             className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm sm:grid-cols-[minmax(0,14rem)_1fr]"
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(null)}
-            title={`${r[0]}: ${formatFull(v, unit)}`}
+            title={`${r[0]}: ${formatFull(v, unit, lang)}`}
           >
             <span className="truncate text-muted-foreground" title={String(r[0])}>{String(r[0])}</span>
             <div className="flex items-center gap-2">
@@ -33,7 +34,7 @@ export function BarChart({ rows, label, unit = "brl" }: { rows: Row[]; label: st
                   borderBottomRightRadius: 6,
                 }}
               />
-              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-foreground">{formatCompact(v, unit)}</span>
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-foreground">{formatCompact(v, unit, lang)}</span>
             </div>
           </div>
         );
@@ -42,7 +43,7 @@ export function BarChart({ rows, label, unit = "brl" }: { rows: Row[]; label: st
   );
 }
 
-export function LineChart({ rows, label, unit = "brl" }: { rows: Row[]; label: string; unit?: ValueUnit }) {
+export function LineChart({ rows, label, unit = "brl", lang = "pt" }: { rows: Row[]; label: string; unit?: ValueUnit; lang?: Lang }) {
   const W = 640, H = 240, L = 84, R = 28, T = 12, B = 28;
   const values = rows.map((r) => Number(r[1]));
   const max = Math.max(...values, 0);
@@ -67,13 +68,13 @@ export function LineChart({ rows, label, unit = "brl" }: { rows: Row[]; label: s
         {ticks.map((t, i) => (
           <g key={i}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
-            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">{formatCompact(t, unit)}</text>
+            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--ink-2)">{formatCompact(t, unit, lang)}</text>
           </g>
         ))}
         <line x1={L} x2={W - R} y1={y(Math.max(min, 0))} y2={y(Math.max(min, 0))} stroke="var(--axis)" strokeWidth={1} />
         {rows.map((r, i) =>
           i % every === 0 ? (
-            <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{fmtX(r[0])}</text>
+            <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{fmtX(r[0], lang)}</text>
           ) : null,
         )}
         <path d={path} fill="none" stroke="var(--series)" strokeWidth={2.2} strokeLinejoin="round" />
@@ -89,15 +90,15 @@ export function LineChart({ rows, label, unit = "brl" }: { rows: Row[]; label: s
           className="pointer-events-none absolute top-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-sm"
           style={{ left: `${(x(hover) / W) * 100}%`, transform: "translateX(-50%)" }}
         >
-          <div className="text-muted-foreground">{fmtX(rows[hover][0])}</div>
-          <div className="font-mono font-medium tabular-nums">{formatFull(values[hover], unit)}</div>
+          <div className="text-muted-foreground">{fmtX(rows[hover][0], lang)}</div>
+          <div className="font-mono font-medium tabular-nums">{formatFull(values[hover], unit, lang)}</div>
         </div>
       )}
     </figure>
   );
 }
 
-function fmtX(v: string | number | null): string {
-  if (typeof v === "string" && /^\d{4}-\d{2}$/.test(v)) return monthLabel(v);
+function fmtX(v: string | number | null, lang: Lang): string {
+  if (typeof v === "string" && /^\d{4}-\d{2}$/.test(v)) return monthLabel(v, lang);
   return String(v);
 }

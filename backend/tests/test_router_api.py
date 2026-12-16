@@ -135,3 +135,50 @@ def test_meta_filters_onca_examples_when_companion_tables_empty(full_db, tmp_pat
     assert not any("pago" in p for p in perguntas)
     assert not any("execução física" in p for p in perguntas)
 
+
+def test_ask_with_english_language_passes_context_and_separates_cache(full_db, tmp_path):
+    llm = FakeLLM(sqls=[TUCA_SQL, TUCA_SQL], answer_text="The federal government spent R$ 100.")
+    client, _ = _client(full_db, tmp_path, llm)
+
+    r_en = client.post("/api/ask", json={"question": "How much was paid?", "agente": "tuca", "idioma": "en"})
+    assert r_en.status_code == 200 and r_en.json()["cached"] is False
+    assert "english" in llm.answer_contexts[0].lower()
+
+    # Same question in Portuguese must NOT hit the English cache entry
+    r_pt = client.post("/api/ask", json={"question": "How much was paid?", "agente": "tuca", "idioma": "pt"})
+    assert r_pt.status_code == 200 and r_pt.json()["cached"] is False
+
+    # Repeat in English hits cache
+    r_en2 = client.post("/api/ask", json={"question": "How much was paid?", "agente": "tuca", "idioma": "en"})
+    assert r_en2.status_code == 200 and r_en2.json()["cached"] is True
+
+
+def test_ask_english_fora_and_unavailable_payments_return_english(full_db, tmp_path):
+    llm_fora = FakeLLM(sqls=[TUCA_SQL], route_to="fora")
+    client, _ = _client(full_db, tmp_path, llm_fora)
+    r = client.post("/api/ask", json={"question": "What is the president's salary?", "idioma": "en"}).json()
+    assert r["status"] == "out_of_scope"
+    assert "not in" in r["text"].lower() or "not available" in r["text"].lower()
+
+    pag_sql = (
+        "SELECT coalesce(sum(p.valor_pago), 0) AS total_pago FROM obras o "
+        "LEFT JOIN empenhos_obra e ON o.id = e.id_obra "
+        "LEFT JOIN pagamentos_obra p ON e.ug = p.ug AND e.numero = p.numero"
+    )
+    llm_pay = FakeLLM(sqls=[pag_sql])
+    client2, _ = _client(full_db, tmp_path / "sub", llm_pay)
+    r2 = client2.post("/api/ask", json={"question": "How much was paid on stalled works?", "agente": "onca", "idioma": "en"}).json()
+    assert r2["answers_question"] is False
+    assert r2["rows"] == []
+    assert "not yet available in this version" in r2["text"].lower()
+
+
+def test_meta_includes_english_examples(full_db, tmp_path):
+    llm = FakeLLM(sqls=[TUCA_SQL])
+    client, _ = _client(full_db, tmp_path, llm)
+    agentes = client.get("/api/meta").json()["agentes"]
+    assert len(agentes["tuca"]["exemplos_en"]) >= 4
+    assert len(agentes["onca"]["exemplos_en"]) >= 4
+    assert not any("paid" in ex["pergunta"].lower() for ex in agentes["onca"]["exemplos_en"])
+
+

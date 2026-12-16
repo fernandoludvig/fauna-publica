@@ -23,13 +23,18 @@ MAX_QUESTION_CHARS = 300
 EXAMPLES = TUCA_EXAMPLES
 FORA_TEXT = (
     "Esse dado não está nas bases da Fauna Pública. Aqui você pode perguntar ao Tuca sobre "
-    "despesas do orçamento federal (2023 em diante) ou à Onça sobre obras públicas federais (Obrasgov)."
+    "despesas do orçamento federal (2023 em diante) ou à Pinta sobre obras públicas federais (Obrasgov)."
+)
+FORA_TEXT_EN = (
+    "That data is not in Fauna Pública's databases. Here you can ask Tuca about Brazilian "
+    "federal budget spending (2023 onward) or Pinta about federal public works (Obrasgov)."
 )
 
 
 class Question(BaseModel):
     question: str
     agente: Literal["tuca", "onca"] | None = None
+    idioma: Literal["pt", "en"] = "pt"
 
 
 def _safe(fn, *args, default=None, **kwargs):
@@ -67,6 +72,7 @@ def _meta(db_path: Path) -> tuple[dict, set[str]]:
                 "periodo": tuca_periodo,
                 "registros": registros,
                 "exemplos": AGENTS["tuca"].exemplos,
+                "exemplos_en": AGENTS["tuca"].exemplos_en,
             }
         }
         available = {"tuca"}
@@ -87,11 +93,18 @@ def _meta(db_path: Path) -> tuple[dict, set[str]]:
                 if (has_pagamentos or "pago" not in ex["pergunta"].lower())
                 and (has_execucao or "execução física" not in ex["pergunta"].lower())
             ]
+            onca_exemplos_en = [
+                ex
+                for ex in AGENTS["onca"].exemplos_en
+                if (has_pagamentos or "paid" not in ex["pergunta"].lower())
+                and (has_execucao or "physical completion" not in ex["pergunta"].lower())
+            ]
             agentes["onca"] = {
                 "nome": AGENTS["onca"].nome,
                 "periodo": {"atualizado_em": onca_data},
                 "registros": n_obras,
                 "exemplos": onca_exemplos,
+                "exemplos_en": onca_exemplos_en,
             }
             available.add("onca")
     finally:
@@ -148,7 +161,8 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
         question = body.question.strip()
         if not question or len(question) > MAX_QUESTION_CHARS:
             return JSONResponse({"error": "pergunta_invalida", "max_chars": MAX_QUESTION_CHARS}, status_code=400)
-        cache_agent = body.agente or ""
+        is_en = body.idioma == "en"
+        cache_agent = f"{body.agente or ''}:en" if is_en else (body.agente or "")
         cached = app.state.cache.get(question, agente=cache_agent)
         if cached is not None:
             return {**cached, "cached": True}
@@ -166,27 +180,28 @@ def create_app(llm=None, db_path: Path | None = None, guard_path: Path | None = 
                 chosen, route_usage = llm.route(question)
                 route_cost = route_usage.cost_usd
             if chosen == "fora":
-                result = AskResult("out_of_scope", FORA_TEXT, None, 0, [], [], False, None, route_cost)
+                fora_msg = FORA_TEXT_EN if is_en else FORA_TEXT
+                result = AskResult("out_of_scope", fora_msg, None, 0, [], [], False, None, route_cost)
             elif chosen not in graphs:
-                result = AskResult(
-                    "failed",
-                    f"O agente {chosen} ainda não está carregado nesta base.",
-                    None,
-                    0,
-                    [],
-                    [],
-                    False,
-                    None,
-                    route_cost,
+                not_loaded = (
+                    f"Agent {chosen} is not loaded in this database yet."
+                    if is_en
+                    else f"O agente {chosen} ainda não está carregado nesta base."
                 )
+                result = AskResult("failed", not_loaded, None, 0, [], [], False, None, route_cost)
             else:
-                result = ask(graphs[chosen], question, callbacks=callbacks)
+                result = ask(graphs[chosen], question, callbacks=callbacks, idioma=body.idioma)
                 result.cost_usd += route_cost
             app.state.budget.settle(reservation, result.cost_usd)
         except Exception:
             # the real cost is unknown after a model or API error: charge the reservation
             app.state.budget.settle(reservation, estimate_usd)
-            result = AskResult("failed", "Não consegui responder agora. Tente de novo em instantes.", None, 0, [], [], False, None, estimate_usd)
+            fail_msg = (
+                "I couldn't answer right now. Please try again in a moment."
+                if is_en
+                else "Não consegui responder agora. Tente de novo em instantes."
+            )
+            result = AskResult("failed", fail_msg, None, 0, [], [], False, None, estimate_usd)
         _safe(tracing.score, trace_id, status=result.status, attempts=result.attempts, cost_usd=result.cost_usd)
         payload = {**asdict(result), "agente": chosen}
         answered = result.status == "ok" and result.answers_question and bool(result.rows)

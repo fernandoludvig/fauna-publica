@@ -15,7 +15,7 @@ const mono = JetBrains_Mono({
   weight: ["400", "500", "600"],
 });
 
-const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}`;
+const THEME_SCRIPT = `try{var t=localStorage.getItem("tema");if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;var l=localStorage.getItem("idioma");if(l==="en"||l==="pt"){document.documentElement.dataset.lang=l;document.documentElement.lang=l==="en"?"en":"pt-BR"}}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "Fauna Pública · Orçamento e Obras Federais",
