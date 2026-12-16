@@ -25,11 +25,16 @@ const FRAMES: Record<FrameKey, string> = {
 
 const ALL_FRAME_KEYS: FrameKey[] = ["idle", "blink", "happy", "curious", "thinking", "eureka", "confused"];
 
+const preloadedImages: HTMLImageElement[] = [];
+
 export function preloadTucaAssets() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || preloadedImages.length > 0) return;
   for (const src of Object.values(FRAMES)) {
     const img = new Image();
+    img.decoding = "sync";
     img.src = src;
+    img.decode?.().catch(() => {});
+    preloadedImages.push(img);
   }
 }
 
@@ -505,11 +510,13 @@ function InteractiveTuca({
 
       {/* Reactive 3D spring body */}
       <div ref={bodyRef} className="tuca-body relative h-full w-full">
-        <div className={`tuca ${dizzy ? "tuca-dizzy" : MOOD_CLASS[effectiveMood]} relative h-full w-full`}>
+        <div className={`tuca ${dizzy ? "tuca-dizzy" : MOOD_CLASS[effectiveMood]} relative h-full w-full dark:drop-shadow-[0_0_18px_rgba(243,230,202,0.28)]`}>
           {ALL_FRAME_KEYS.map((key) => {
             const active = key === activeFrame;
+            // Keep idle solidly visible underneath blink so the body never dips in opacity or flashes the background
+            const visible = active || (activeFrame === "blink" && key === "idle");
             return (
-              // eslint-disable-next-line @next/next/no-img-element -- stacked transparent webps for zero-flicker pose transitions
+              // eslint-disable-next-line @next/next/no-img-element -- stacked transparent webps for zero-flicker atomic frame swaps
               <img
                 key={key}
                 src={FRAMES[key]}
@@ -517,10 +524,12 @@ function InteractiveTuca({
                 aria-hidden={!active}
                 width={size}
                 height={size}
+                loading="eager"
+                decoding="sync"
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-contain dark:drop-shadow-[0_0_18px_rgba(243,230,202,0.28)] ${
-                  key === "blink" ? "transition-opacity duration-75" : "transition-opacity duration-150"
-                } ${active ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-contain ${
+                  key === "blink" ? "z-10" : "z-0"
+                } ${visible ? "opacity-100" : "opacity-0"}`}
               />
             );
           })}
