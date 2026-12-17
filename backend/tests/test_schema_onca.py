@@ -264,3 +264,15 @@ def test_onca_can_read_motivos_and_the_dictionary_explains_coverage():
     text = (Path(__file__).parents[1] / "pergunte" / "schema_onca.md").read_text(encoding="utf-8")
     for needle in ["motivos_obra", "motivo_informado", "nao_informado", "empresa_contratada", "motivo informado para"]:
         assert needle in text, needle
+
+
+def test_payments_come_from_the_portal_api_with_no_fixed_period():
+    from pergunte.agents import AGENTS
+    from pergunte.bootstrap import ONCA_TABLES
+    from pergunte import prompts
+
+    assert "empenhos_portal" in AGENTS["onca"].tables and "empenhos_portal" in ONCA_TABLES
+    text = (Path(__file__).parents[1] / "pergunte" / "schema_onca.md").read_text(encoding="utf-8")
+    assert "empenhos_portal" in text and "API do Portal da Transparência" in text
+    # the daily-file period no longer applies: the API returns every payment the Portal holds
+    assert "jan/2023–nov/2026" not in text and "jan/2023–nov/2026" not in prompts.ANSWER_ONCA

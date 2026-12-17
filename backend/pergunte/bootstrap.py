@@ -19,6 +19,7 @@ ONCA_TABLES = (
     "execucao_fisica",
     "empenhos_obra",
     "pagamentos_obra",
+    "empenhos_portal",
     "obras_carga",
 )
 ALL_TABLES = (*CORE_TABLES, *ONCA_TABLES)

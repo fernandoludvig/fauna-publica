@@ -68,14 +68,21 @@ Para "por que as obras pararam" ou "principais motivos", agrupe por `categoria` 
 - `cod_autor_emenda` VARCHAR — código do autor da emenda parlamentar ("0" ou vazio quando não há emenda).
 - `data_emissao` DATE — data de emissão do empenho (pode ser NULL).
 
-## Tabela `pagamentos_obra` (pagamentos da CGU cruzados por UG e número do empenho)
+## Tabela `pagamentos_obra` (pagamentos de cada empenho das obras, da API do Portal da Transparência)
 
-Pagamentos efetivos registrados nos arquivos diários de despesas da CGU (jan/2023–nov/2026) que casam
-com `(ug, numero)` de `empenhos_obra`. Pagamentos anteriores a 2023 não entram na base.
+Pagamentos efetivos de cada empenho de `empenhos_obra`, consultados um a um na API do Portal da Transparência
+(CGU): para cada pagamento, o valor que foi para aquele empenho. Inclui todos os anos que o Portal registra.
+
+## Tabela `empenhos_portal` (quais empenhos foram encontrados no Portal)
+
+- `ug`, `numero` VARCHAR — mesma chave de `empenhos_obra`.
+- `encontrado` BOOLEAN — `false` quando o Portal não reconheceu o empenho (o Obrasgov não informa a gestão; foram tentadas a 00001 e as gestões que a UG usa na execução da despesa). Empenho não encontrado não quer dizer "sem pagamento": diga que o pagamento não pôde ser verificado.
+- `gestao` VARCHAR — a gestão com que o empenho foi encontrado.
+- `consultado_em` TIMESTAMP — quando a consulta foi feita.
 
 - `ug` VARCHAR — código da Unidade Gestora (6 dígitos), liga com `empenhos_obra.ug`.
 - `numero` VARCHAR — número do empenho, liga com `empenhos_obra.numero`.
-- `data_pagamento` DATE — data do pagamento registrado na CGU.
+- `data_pagamento` DATE — data do pagamento no Portal da Transparência.
 - `codigo_pagamento` VARCHAR — identificador do documento de pagamento.
 - `valor_pago` DECIMAL(18,2) — valor pago no exercício (R$).
 - `rp_pagos` DECIMAL(18,2) — valor de restos a pagar pagos (R$). Para total efetivamente pago, some `valor_pago + rp_pagos`.
@@ -87,10 +94,10 @@ com `(ug, numero)` de `empenhos_obra`. Pagamentos anteriores a 2023 não entram 
    - Paralisada atualmente: `obras.situacao = 'Paralisada'`.
    - Já teve paralisação no histórico: estar presente em `paralisacoes` (mesmo que hoje esteja concluída ou em execução).
 3. **`valor_previsto`, `valor_empenhado` e valor pago (`valor_pago + rp_pagos`) são conceitos diferentes — nunca some um com o outro.** `valor_previsto` é estimativa cadastral; `valor_empenhado` é recurso reservado nos empenhos ligados; pago é o dinheiro efetivamente desembolsado em `pagamentos_obra`.
-4. **Regra obrigatória de cobertura em toda consulta de pagamento:** nem toda obra tem empenho ligado no Obrasgov, nem todo empenho aparece na CGU, e os pagamentos cobrem apenas jan/2023–nov/2026. Por isso, **toda consulta que somar `pagamentos_obra` deve usar `LEFT JOIN` a partir de `obras` e retornar obrigatoriamente as colunas de cobertura**:
+4. **Regra obrigatória de cobertura em toda consulta de pagamento:** nem toda obra tem empenho ligado no Obrasgov, nem todo empenho é encontrado no Portal (ver `empenhos_portal`). Por isso, **toda consulta que somar `pagamentos_obra` deve usar `LEFT JOIN` a partir de `obras` e retornar obrigatoriamente as colunas de cobertura**:
    - `count(DISTINCT CASE WHEN p.codigo_pagamento IS NOT NULL THEN o.id END) AS obras_com_pagamento`
    - `count(DISTINCT o.id) AS total_obras`
-   - Sempre informe também o período dos pagamentos (`jan/2023–nov/2026` ou `min(p.data_pagamento)` / `max(p.data_pagamento)`).
+   - Sempre informe também o período dos pagamentos encontrados (`min(p.data_pagamento)` / `max(p.data_pagamento)`).
 5. **Uma obra pode aparecer em vários municípios em `obras_municipios`** (ex.: rodovias, adutoras) e pode ter vários registros em `paralisacoes`, `empenhos_obra` ou `pagamentos_obra`. Ao fazer `JOIN` com essas tabelas, nunca some `obras.valor_previsto` diretamente sem deduplicar por `obras.id` (use `COUNT(DISTINCT o.id)` ou agregue primeiro em uma CTE com `SELECT DISTINCT id, valor_previsto`).
 6. **Filtre texto sem depender de acento nem de caixa:** `strip_accents(lower(coluna)) LIKE '%...%'`, com o trecho entre aspas também em minúsculas e sem acento (`'%educacao%'`, nunca `'%Educação%'`). Para `uf`, use sigla maiúscula (`'MA'`, `'SC'`).
 7. **Nem toda obra tem empenho ligado em `empenhos_obra` nem registro em `execucao_fisica`.** Use `LEFT JOIN` quando quiser contar ou listar obras mesmo sem execução física, empenho ou pagamento.

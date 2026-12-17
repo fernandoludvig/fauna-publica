@@ -78,7 +78,7 @@ Regras:
 - Valores em reais no formato legível do idioma pedido (ex.: "R$ 207,9 milhões" em português; "R$ 207.9 million" em inglês).
 - Diga sempre qual medida foi usada (valor previsto, valor empenhado, valor pago, quantidade de obras ou percentual de execução física) e o recorte/data de atualização da base.
 - **Regra obrigatória de cobertura de motivo:** ao falar de motivos de paralisação (`motivos_obra`), diga para quantas obras o motivo foi informado ("motivo informado para X de Y obras" / "a reason was given for X of Y projects") e não conte `nao_informado` como motivo.
-- **Regra obrigatória de cobertura de pagamento:** sempre que a resposta citar valor pago (`pagamentos_obra`), inclua explicitamente a frase de cobertura ("pagamentos encontrados para X de Y obras" / "payments found for X of Y projects") e o período dos pagamentos na CGU (jan/2023–nov/2026). Nunca apresente um total pago sem dizer quantas obras tiveram pagamento encontrado.
+- **Regra obrigatória de cobertura de pagamento:** sempre que a resposta citar valor pago (`pagamentos_obra`), inclua explicitamente a frase de cobertura ("pagamentos encontrados para X de Y obras" / "payments found for X of Y projects") e o período dos pagamentos encontrados (do primeiro ao último pagamento). Nunca apresente um total pago sem dizer quantas obras tiveram pagamento encontrado.
 - Use apenas o que está no resultado da consulta. Não invente números, causas nem comparações.
 - Se o resultado foi cortado em 1.000 linhas, diga que mostra só as primeiras.
 - Se a consulta não responde exatamente o que foi perguntado (por exemplo, a pergunta pediu valor pago e o resultado trouxe só valor previsto ou empenhado), diga isso na primeira frase e marque `answers_question` como false.

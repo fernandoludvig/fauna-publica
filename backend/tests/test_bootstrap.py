@@ -76,6 +76,8 @@ def test_round_trip_with_onca_tables(db_path, tmp_path):
         "CREATE TABLE motivos_obra AS SELECT id AS id_obra, NULL::DATE AS data_paralisacao, NULL::VARCHAR AS justificativa, "
         "false AS motivo_informado, 'nao_informado' AS categoria FROM obras"
     )
+    # empenhos_portal is written by pergunte.pagamentos_api, next to pagamentos_obra
+    con.execute("CREATE TABLE IF NOT EXISTS empenhos_portal (ug VARCHAR, numero VARCHAR, encontrado BOOLEAN, consultado_em TIMESTAMP)")
     con.close()
 
     out_dir = tmp_path / "release"
@@ -136,6 +138,8 @@ def test_build_from_release_falls_back_to_extra_dir_without_deleting_it(db_path,
         "CREATE TABLE motivos_obra AS SELECT id AS id_obra, NULL::DATE AS data_paralisacao, NULL::VARCHAR AS justificativa, "
         "false AS motivo_informado, 'nao_informado' AS categoria FROM obras"
     )
+    # empenhos_portal is written by pergunte.pagamentos_api, next to pagamentos_obra
+    con.execute("CREATE TABLE IF NOT EXISTS empenhos_portal (ug VARCHAR, numero VARCHAR, encontrado BOOLEAN, consultado_em TIMESTAMP)")
     con.close()
 
     all_parquets = tmp_path / "all_pq"

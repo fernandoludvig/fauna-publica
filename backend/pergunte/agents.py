@@ -106,7 +106,7 @@ AGENTS: dict[str, Agent] = {
         nome="Onça",
         schema_file="schema_onca.md",
         tables=frozenset(
-            {"obras", "obras_municipios", "paralisacoes", "motivos_obra", "execucao_fisica", "empenhos_obra", "pagamentos_obra"}
+            {"obras", "obras_municipios", "paralisacoes", "motivos_obra", "execucao_fisica", "empenhos_obra", "pagamentos_obra", "empenhos_portal"}
         ),
         classify_prompt=prompts.CLASSIFY_ONCA,
         period_sql="SELECT max(atualizado_em) FROM obras_carga",
