@@ -73,19 +73,28 @@ Para "por que as obras pararam" ou "principais motivos", agrupe por `categoria` 
 Pagamentos efetivos de cada empenho de `empenhos_obra`, consultados um a um na API do Portal da Transparência
 (CGU): para cada pagamento, o valor que foi para aquele empenho. Inclui todos os anos que o Portal registra.
 
-## Tabela `empenhos_portal` (quais empenhos foram encontrados no Portal)
-
-- `ug`, `numero` VARCHAR — mesma chave de `empenhos_obra`.
-- `encontrado` BOOLEAN — `false` quando o Portal não reconheceu o empenho (o Obrasgov não informa a gestão; foram tentadas a 00001 e as gestões que a UG usa na execução da despesa). Empenho não encontrado não quer dizer "sem pagamento": diga que o pagamento não pôde ser verificado.
-- `gestao` VARCHAR — a gestão com que o empenho foi encontrado.
-- `consultado_em` TIMESTAMP — quando a consulta foi feita.
-
 - `ug` VARCHAR — código da Unidade Gestora (6 dígitos), liga com `empenhos_obra.ug`.
 - `numero` VARCHAR — número do empenho, liga com `empenhos_obra.numero`.
 - `data_pagamento` DATE — data do pagamento no Portal da Transparência.
 - `codigo_pagamento` VARCHAR — identificador do documento de pagamento.
 - `valor_pago` DECIMAL(18,2) — valor pago no exercício (R$).
 - `rp_pagos` DECIMAL(18,2) — valor de restos a pagar pagos (R$). Para total efetivamente pago, some `valor_pago + rp_pagos`.
+
+## Tabela `pagamentos_por_obra` (pagamentos já somados por obra)
+
+Uma linha por obra que tem pelo menos um pagamento encontrado; obra sem linha aqui = sem pagamento encontrado.
+
+- `id_obra` VARCHAR — chave para `obras.id`.
+- `total_pago` DECIMAL — soma de `valor_pago + rp_pagos` de todos os pagamentos dos empenhos da obra (R$).
+- `n_pagamentos` BIGINT — quantidade de pagamentos.
+- `primeiro_pagamento`, `ultimo_pagamento` DATE — datas do primeiro e do último pagamento.
+
+## Tabela `empenhos_portal` (quais empenhos foram encontrados no Portal)
+
+- `ug`, `numero` VARCHAR — mesma chave de `empenhos_obra`.
+- `encontrado` BOOLEAN — `false` quando o Portal não reconheceu o empenho (o Obrasgov não informa a gestão; foram tentadas a 00001 e as gestões que a UG usa na execução da despesa). Empenho não encontrado não quer dizer "sem pagamento": diga que o pagamento não pôde ser verificado.
+- `gestao` VARCHAR — a gestão com que o empenho foi encontrado.
+- `consultado_em` TIMESTAMP — quando a consulta foi feita.
 
 ## Armadilhas
 
@@ -94,10 +103,10 @@ Pagamentos efetivos de cada empenho de `empenhos_obra`, consultados um a um na A
    - Paralisada atualmente: `obras.situacao = 'Paralisada'`.
    - Já teve paralisação no histórico: estar presente em `paralisacoes` (mesmo que hoje esteja concluída ou em execução).
 3. **`valor_previsto`, `valor_empenhado` e valor pago (`valor_pago + rp_pagos`) são conceitos diferentes — nunca some um com o outro.** `valor_previsto` é estimativa cadastral; `valor_empenhado` é recurso reservado nos empenhos ligados; pago é o dinheiro efetivamente desembolsado em `pagamentos_obra`.
-4. **Regra obrigatória de cobertura em toda consulta de pagamento:** nem toda obra tem empenho ligado no Obrasgov, nem todo empenho é encontrado no Portal (ver `empenhos_portal`). Por isso, **toda consulta que somar `pagamentos_obra` deve usar `LEFT JOIN` a partir de `obras` e retornar obrigatoriamente as colunas de cobertura**:
-   - `count(DISTINCT CASE WHEN p.codigo_pagamento IS NOT NULL THEN o.id END) AS obras_com_pagamento`
-   - `count(DISTINCT o.id) AS total_obras`
-   - Sempre informe também o período dos pagamentos encontrados (`min(p.data_pagamento)` / `max(p.data_pagamento)`).
+4. **Regra obrigatória de cobertura em toda consulta de pagamento:** nem toda obra tem empenho ligado no Obrasgov, nem todo empenho é encontrado no Portal (ver `empenhos_portal`). Por isso, toda consulta de valor pago parte de `obras` com `LEFT JOIN` e retorna obrigatoriamente as colunas de cobertura e o período:
+   - `count(pp.id_obra) AS obras_com_pagamento` e `count(*) AS total_obras` (com `pagamentos_por_obra pp`);
+   - `min(pp.primeiro_pagamento)` / `max(pp.ultimo_pagamento)`.
+4b. **Total pago por obra, UF, órgão, município ou motivo: use `pagamentos_por_obra`, nunca `pagamentos_obra`.** Ela tem uma linha por obra, então `obras o LEFT JOIN pagamentos_por_obra pp ON pp.id_obra = o.id` nunca duplica. Juntar `pagamentos_obra` e `empenhos_obra` mais de uma vez na mesma consulta multiplica os valores. `pagamentos_obra` só serve para recortes pela data de cada pagamento (por ano, por mês, antes/depois de uma data).
 5. **Uma obra pode aparecer em vários municípios em `obras_municipios`** (ex.: rodovias, adutoras) e pode ter vários registros em `paralisacoes`, `empenhos_obra` ou `pagamentos_obra`. Ao fazer `JOIN` com essas tabelas, nunca some `obras.valor_previsto` diretamente sem deduplicar por `obras.id` (use `COUNT(DISTINCT o.id)` ou agregue primeiro em uma CTE com `SELECT DISTINCT id, valor_previsto`).
 6. **Filtre texto sem depender de acento nem de caixa:** `strip_accents(lower(coluna)) LIKE '%...%'`, com o trecho entre aspas também em minúsculas e sem acento (`'%educacao%'`, nunca `'%Educação%'`). Para `uf`, use sigla maiúscula (`'MA'`, `'SC'`).
 7. **Nem toda obra tem empenho ligado em `empenhos_obra` nem registro em `execucao_fisica`.** Use `LEFT JOIN` quando quiser contar ou listar obras mesmo sem execução física, empenho ou pagamento.

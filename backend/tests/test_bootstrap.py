@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import duckdb
 
 from pergunte.bootstrap import build_from_parquet, export_parquet
@@ -174,6 +176,7 @@ def test_build_from_release_falls_back_to_extra_dir_without_deleting_it(db_path,
     assert con.execute("SELECT count(*) FROM obras").fetchone()[0] == 3
     assert con.execute("SELECT count(*) FROM paralisacoes").fetchone()[0] == 3
     assert con.execute("SELECT count(*) FROM pagamentos_obra").fetchone()[0] == 0
+    assert con.execute("SELECT count(*) FROM pagamentos_por_obra").fetchone()[0] == 0
     con.close()
 
     # Seed files in extra_dir must remain untouched
@@ -181,3 +184,23 @@ def test_build_from_release_falls_back_to_extra_dir_without_deleting_it(db_path,
         assert (extra_dir / f"{tbl}.parquet").exists()
 
 
+
+
+def test_pagamentos_por_obra_sums_each_payment_once():
+    from pergunte.bootstrap import PAGAMENTOS_POR_OBRA_SQL
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE empenhos_obra (id_obra VARCHAR, ug VARCHAR, numero VARCHAR)")
+    con.execute("INSERT INTO empenhos_obra VALUES ('A','1','E1'), ('A','1','E2'), ('B','1','E3')")
+    con.execute(
+        "CREATE TABLE pagamentos_obra (ug VARCHAR, numero VARCHAR, data_pagamento DATE, codigo_pagamento VARCHAR, "
+        "valor_pago DECIMAL(18,2), rp_pagos DECIMAL(18,2))"
+    )
+    con.execute(
+        "INSERT INTO pagamentos_obra VALUES ('1','E1','2023-01-01','P1',10,5), ('1','E1','2024-01-01','P2',0,20), "
+        "('1','E2','2025-01-01','P3',1,0)"
+    )
+    con.execute(PAGAMENTOS_POR_OBRA_SQL)
+    assert con.execute("SELECT id_obra, total_pago, n_pagamentos FROM pagamentos_por_obra").fetchall() == [
+        ("A", Decimal("36.00"), 3)
+    ]  # B has an empenho but no payment, so no row

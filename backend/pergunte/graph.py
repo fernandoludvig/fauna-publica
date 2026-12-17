@@ -213,7 +213,7 @@ def build_graph(llm: LLM, db_path: Path, agent: Agent = AGENTS["tuca"], max_atte
 
     def respond(s: State) -> State:
         is_en = s.get("idioma") == "en"
-        if agent.key == "onca" and "pagamentos_obra" in empty_tables and "pagamentos_obra" in (s.get("sql") or "").lower():
+        if agent.key == "onca" and "pagamentos_obra" in empty_tables and any(t in (s.get("sql") or "").lower() for t in ("pagamentos_obra", "pagamentos_por_obra")):
             msg = PAGAMENTOS_UNAVAILABLE_TEXT_EN if is_en else PAGAMENTOS_UNAVAILABLE_TEXT
             return {"text": msg, "status": "ok", "answers": False, "cost": s["cost"]}
         ctx = f"{answer_context}\n\n{ENGLISH_ANSWER_INSTRUCTION}" if is_en else answer_context

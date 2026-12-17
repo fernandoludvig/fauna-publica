@@ -25,6 +25,19 @@ ONCA_TABLES = (
 ALL_TABLES = (*CORE_TABLES, *ONCA_TABLES)
 FILES = tuple(f"{t}.parquet" for t in ALL_TABLES)
 
+# One row per work with payments: totals need no double join, which the model once fanned out 100x.
+PAGAMENTOS_POR_OBRA_SQL = """
+CREATE TABLE pagamentos_por_obra AS
+SELECT e.id_obra,
+       sum(p.valor_pago + p.rp_pagos) AS total_pago,
+       count(*) AS n_pagamentos,
+       min(p.data_pagamento) AS primeiro_pagamento,
+       max(p.data_pagamento) AS ultimo_pagamento
+FROM (SELECT DISTINCT id_obra, ug, numero FROM empenhos_obra) e
+JOIN pagamentos_obra p ON p.ug = e.ug AND p.numero = e.numero
+GROUP BY e.id_obra
+"""
+
 
 def _existing_tables(con: duckdb.DuckDBPyConnection) -> set[str]:
     return {r[0].lower() for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
@@ -61,6 +74,8 @@ def build_from_parquet(db_path: Path, despesas: Path, carga: Path, extra: dict[s
         con.execute(f"CREATE TABLE carga AS SELECT * FROM read_parquet('{carga}')")
         for table, path in (extra or {}).items():
             con.execute(f"CREATE TABLE {table} AS SELECT * FROM read_parquet('{path}')")
+        if {"empenhos_obra", "pagamentos_obra"} <= set(extra or {}):
+            con.execute(PAGAMENTOS_POR_OBRA_SQL)
     finally:
         con.close()
     tmp.rename(db_path)  # a half-built file never sits at the real path
