@@ -1,5 +1,13 @@
 # Fauna Pública (Tuca + Pinta)
 
+## Demo
+
+![Fauna Pública — home](docs/fauna_publica_dark_home.png)
+
+![Fauna Pública — result](docs/fauna_publica_dark_result.png)
+
+[Watch the 47-second demo](docs/fauna-publica-demo.mp4)
+
 **Live: https://fauna-publica.vercel.app** (API on Render's free tier: the first question after a quiet spell can take up to a minute while the server wakes up.)
 
 **Fauna Pública** brings together two read-only text-to-SQL agents over Brazilian federal open data, with full **Portuguese and English (PT/EN)** support:
